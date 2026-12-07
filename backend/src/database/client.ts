@@ -1,9 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import type { DatabaseSync as DatabaseSyncType, SQLInputValue } from 'node:sqlite';
 import { Pool, type PoolClient } from 'pg';
 import { getEnv } from '../config/env';
 import { createLogger } from '../core/logger';
+
+// Dynamic require keeps Vitest/Vite from attempting to bundle the Node built-in `node:sqlite` module
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
 
 const log = createLogger('database');
 
@@ -61,7 +65,7 @@ function convertPostgresPlaceholdersToSqlite(sql: string, params: unknown[]): { 
 
 class SqliteClient implements DatabaseClient {
   public readonly dialect = 'sqlite' as const;
-  private db: DatabaseSync;
+  private db: DatabaseSyncType;
 
   constructor(dbPath: string) {
     if (dbPath !== ':memory:') {
