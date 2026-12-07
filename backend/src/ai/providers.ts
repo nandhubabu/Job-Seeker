@@ -10,6 +10,8 @@ export interface LLMCallInput {
   maxTokens?: number;
   timeoutMs?: number;
   expectJson?: boolean;
+  apiKey?: string;
+  baseUrl?: string;
 }
 
 export interface LLMCallResult {
@@ -61,10 +63,11 @@ export class OpenAICompatibleAdapter implements LLMProviderAdapter {
 
   async complete(input: LLMCallInput): Promise<LLMCallResult> {
     const env = getEnv();
-    if (!env.OPENAI_API_KEY) {
+    const apiKey = input.apiKey || env.OPENAI_API_KEY;
+    if (!apiKey) {
       throw new Error('OPENAI_API_KEY is not configured');
     }
-    const baseUrl = env.OPENAI_BASE_URL.replace(/\/+$/, '');
+    const baseUrl = (input.baseUrl || env.OPENAI_BASE_URL).replace(/\/+$/, '');
     const body: Record<string, unknown> = {
       model: input.modelName || 'gpt-4o-mini',
       messages: [
@@ -84,7 +87,7 @@ export class OpenAICompatibleAdapter implements LLMProviderAdapter {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+          Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify(body),
       },
@@ -124,7 +127,8 @@ export class GeminiAdapter implements LLMProviderAdapter {
 
   async complete(input: LLMCallInput): Promise<LLMCallResult> {
     const env = getEnv();
-    if (!env.GEMINI_API_KEY) {
+    const apiKey = input.apiKey || env.GEMINI_API_KEY;
+    if (!apiKey) {
       throw new Error('GEMINI_API_KEY is not configured');
     }
     const model = input.modelName || 'gemini-2.0-flash';
@@ -136,7 +140,7 @@ export class GeminiAdapter implements LLMProviderAdapter {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-goog-api-key': env.GEMINI_API_KEY,
+          'x-goog-api-key': apiKey,
         },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: input.systemPrompt }] },
@@ -183,7 +187,8 @@ export class AnthropicAdapter implements LLMProviderAdapter {
 
   async complete(input: LLMCallInput): Promise<LLMCallResult> {
     const env = getEnv();
-    if (!env.ANTHROPIC_API_KEY) {
+    const apiKey = input.apiKey || env.ANTHROPIC_API_KEY;
+    if (!apiKey) {
       throw new Error('ANTHROPIC_API_KEY is not configured');
     }
     const model = input.modelName || 'claude-3-5-haiku-latest';
@@ -194,7 +199,7 @@ export class AnthropicAdapter implements LLMProviderAdapter {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-api-key': env.ANTHROPIC_API_KEY,
+          'x-api-key': apiKey,
           'anthropic-version': '2023-06-01',
         },
         body: JSON.stringify({
@@ -241,10 +246,10 @@ export class OllamaAdapter implements LLMProviderAdapter {
 
   async complete(input: LLMCallInput): Promise<LLMCallResult> {
     const env = getEnv();
-    if (!env.ENABLE_OLLAMA) {
+    if (!env.ENABLE_OLLAMA && !input.baseUrl) {
       throw new Error('Ollama is disabled');
     }
-    const baseUrl = env.OLLAMA_BASE_URL.replace(/\/+$/, '');
+    const baseUrl = (input.baseUrl || env.OLLAMA_BASE_URL).replace(/\/+$/, '');
     const model = input.modelName || 'llama3.2';
 
     const res = await fetchWithTimeout(

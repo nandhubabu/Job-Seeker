@@ -6,6 +6,7 @@ import {
   createJobSource,
   getSourceSyncLogs,
   listJobSources,
+  seedDefaultJobSources,
   syncJobSource,
   updateJobSource,
 } from '../../services/discoveryService';
@@ -29,9 +30,17 @@ router.get(
   })
 );
 
+router.post(
+  '/seed-defaults',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const items = await seedDefaultJobSources(req.userId);
+    res.json({ items });
+  })
+);
+
 const createSourceSchema = z.object({
   name: z.string().min(1).max(120),
-  connector_type: z.enum(['greenhouse', 'lever', 'ashby', 'adzuna', 'url_import']),
+  connector_type: z.enum(['greenhouse', 'lever', 'ashby', 'adzuna', 'remotive', 'arbeitnow', 'url_import']),
   base_url: z.string().optional(),
   config: z.record(z.unknown()).optional(),
   schedule_interval: z.enum(['manual', '6h', '12h', 'daily', 'weekly']).optional(),

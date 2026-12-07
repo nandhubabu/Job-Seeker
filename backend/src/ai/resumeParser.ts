@@ -133,14 +133,16 @@ export async function extractRawTextFromFile(filePath: string): Promise<string> 
 }
 
 const SECTION_HEADINGS: Array<{ type: string; patterns: RegExp[] }> = [
-  { type: 'summary', patterns: [/^(summary|profile|objective|about me)$/i] },
-  { type: 'skills', patterns: [/^(skills|technical skills|core competencies|tech stack|technologies)$/i] },
-  { type: 'experience', patterns: [/^(experience|work experience|employment|internships|professional experience)$/i] },
-  { type: 'projects', patterns: [/^(projects|key projects|academic projects|personal projects)$/i] },
-  { type: 'education', patterns: [/^(education|academic background|qualifications)$/i] },
-  { type: 'certifications', patterns: [/^(certifications|certificates|licenses|training)$/i] },
-  { type: 'achievements', patterns: [/^(achievements|awards|honors|publications)$/i] },
+  { type: 'summary', patterns: [/^(?:professional\s+)?(?:summary|profile|objective|about(?:\s+me)?)$/i] },
+  { type: 'skills', patterns: [/^(?:technical\s+)?skills(?:\s*&\s*tools)?$/i, /^(?:core\s+competencies|tech\s+stack|technologies)$/i] },
+  { type: 'experience', patterns: [/^(?:additional\s+technical\s+|work\s+|professional\s+)?(?:experience|employment|internships?)$/i] },
+  { type: 'projects', patterns: [/^(?:key\s+|research\s+work\s*&\s*|ai\s*&\s*data\s+science\s+|key\s+full-stack\s+|academic\s+|personal\s+|technical\s+)?projects$/i] },
+  { type: 'education', patterns: [/^(?:education|academic\s+background|qualifications)$/i] },
+  { type: 'certifications', patterns: [/^(?:leadership\s*&\s*)?(?:certifications|certificates|licenses|training)$/i] },
+  { type: 'achievements', patterns: [/^(?:achievements|awards|honors|publications)$/i] },
 ];
+
+const BULLET_LINE_REGEX = /^[-•*\u2013\u2014]\s+/;
 
 export function splitResumeSections(rawText: string): ResumeSectionRecord[] {
   const lines = rawText.split(/\r?\n/);
@@ -164,9 +166,13 @@ export function splitResumeSections(rawText: string): ResumeSectionRecord[] {
   };
 
   for (const rawLine of lines) {
-    const clean = rawLine.trim().replace(/[:\-–—]+$/, '').trim();
+    const trimmed = rawLine.trim();
+    // Skip standalone PDF page numbers like "1", "2", "3"
+    if (/^\d{1,2}$/.test(trimmed)) continue;
+
+    const clean = trimmed.replace(/[:\-–—]+$/, '').trim();
     const matchedHeading =
-      clean.length > 0 && clean.length <= 45
+      clean.length > 0 && clean.length <= 55 && !BULLET_LINE_REGEX.test(trimmed)
         ? SECTION_HEADINGS.find((h) => h.patterns.some((p) => p.test(clean)))
         : undefined;
 
@@ -227,11 +233,12 @@ export function heuristicParseResume(rawText: string, sections: ResumeSectionRec
 
   const emailMatch = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.exec(rawText);
   const phoneMatch = /(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3,5}\)?[\s.-]?)?\d{3,5}[\s.-]?\d{4}/.exec(rawText);
-  const githubMatch = /https?:\/\/(?:www\.)?github\.com\/[A-Za-z0-9_-]+/i.exec(rawText);
-  const linkedinMatch = /https?:\/\/(?:www\.)?linkedin\.com\/in\/[A-Za-z0-9_-]+/i.exec(rawText);
+  const githubMatch = /(?:https?:\/\/)?(?:www\.)?github\.com\/[A-Za-z0-9_-]+/i.exec(rawText);
+  const linkedinMatch = /(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[A-Za-z0-9_-]+/i.exec(rawText);
   const urlMatches = rawText.match(/https?:\/\/[^\s,)]+/gi) || [];
   const portfolioUrl =
     urlMatches.find((u) => !/github\.com|linkedin\.com/i.test(u)) || '';
+  const normalizeWebUrl = (u: string) => (u ? (u.startsWith('http') ? u : `https://${u}`) : '');
 
   // Candidate name heuristic: first clean line not containing email/URL/phone/heading
   let candidateName = '';
@@ -292,21 +299,21 @@ export function heuristicParseResume(rawText: string, sections: ResumeSectionRec
     for (let i = 0; i < eduLines.length; i++) {
       const line = eduLines[i];
       if (/(B\.?Tech|B\.?E\.?|M\.?Tech|B\.?Sc|M\.?Sc|Bachelor|Master|BCA|MCA|Ph\.?D|Diploma)/i.test(line)) {
-        const yearM = /(20\d{2}|19\d{2})/.exec(line) || /(20\d{2}|19\d{2})/.exec(eduLines[i + 1] || '');
-        const gpaM = /(?:CGPA|GPA|Percentage)\s*[:|-]?\s*([0-9.]+(?:\s*\/\s*10|\s*%)?)/i.exec(
-          `${line} ${eduLines[i + 1] || ''}`
-        );
-        const instLine =
-          eduLines[i + 1] && !/(B\.?Tech|B\.?E|Bachelor|Master)/i.test(eduLines[i + 1])
-            ? eduLines[i + 1]
-            : '';
+        const rangeCtx = `${line} ${eduLines[i + 1] || ''}`;
+        const yearRangeM = /(19\d{2}|20\d{2})\s*[-–]\s*(19\d{2}|20\d{2}|Present)/i.exec(rangeCtx);
+        const yearM = /(20\d{2}|19\d{2})/.exec(rangeCtx);
+        const gpaM = /(?:CGPA|GPA|Percentage)\s*[:|-]?\s*(\d{1,2}\.\d{1,2}|\d{2,3}(?:\.\d+)?%)/i.exec(rangeCtx);
+        const prevInst =
+          i > 0 && !/(B\.?Tech|B\.?E|Bachelor|Master|Diploma)/i.test(eduLines[i - 1]) ? eduLines[i - 1] : '';
+        const nextInst =
+          eduLines[i + 1] && !/(B\.?Tech|B\.?E|Bachelor|Master|Diploma)/i.test(eduLines[i + 1]) ? eduLines[i + 1] : '';
         education.push({
-          degree: line.slice(0, 120),
-          institution: instLine.slice(0, 140),
+          degree: line.replace(/(?:CGPA|GPA)[\s\S]*$/i, '').trim().slice(0, 120),
+          institution: (prevInst || nextInst).slice(0, 140),
           field_of_study: '',
-          graduation_year: yearM ? yearM[1] : '',
+          graduation_year: yearRangeM ? yearRangeM[2] : yearM ? yearM[1] : '',
           grade: gpaM ? gpaM[1] : '',
-          duration: '',
+          duration: yearRangeM ? yearRangeM[0] : '',
           evidence: line,
           confidence: 0.85,
         });
@@ -314,14 +321,14 @@ export function heuristicParseResume(rawText: string, sections: ResumeSectionRec
     }
   }
 
-  // Experience extraction
-  const expSec = sections.find((s) => s.section_type === 'experience');
+  // Experience extraction (combine all experience-typed sections)
+  const expSections = sections.filter((s) => s.section_type === 'experience');
   const experience: ParsedResumeData['experience'] = [];
-  const expLines = expSec ? expSec.content.split(/\n+/).map((l) => l.trim()).filter(Boolean) : [];
+  const expLines = expSections.flatMap((s) => s.content.split(/\n+/).map((l) => l.trim()).filter(Boolean));
   if (expLines.length) {
     let currentExp: ParsedResumeData['experience'][number] | null = null;
     for (const line of expLines) {
-      const isBullet = /^[-•*]\s+/.test(line);
+      const isBullet = BULLET_LINE_REGEX.test(line);
       if (!isBullet && (/(20\d{2}|present|current|intern|engineer|developer|analyst|architect)/i.test(line) || !currentExp)) {
         if (currentExp) experience.push(currentExp);
         const durM = /((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)?\s*20\d{2}\s*[-–to]+\s*(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)?\s*20\d{2}|Present|Current))/i.exec(line);
@@ -335,22 +342,55 @@ export function heuristicParseResume(rawText: string, sections: ResumeSectionRec
           evidence: line,
           confidence: 0.8,
         };
-      } else if (currentExp) {
-        currentExp.highlights.push(line.replace(/^[-•*]\s+/, ''));
+      } else {
+        if (!currentExp) {
+          const labelPart = line.replace(BULLET_LINE_REGEX, '').split(':')[0]?.trim() || 'Technical Experience';
+          currentExp = {
+            title: labelPart.slice(0, 100),
+            company: '',
+            duration: '',
+            is_internship: false,
+            highlights: [],
+            evidence: line,
+            confidence: 0.8,
+          };
+        }
+        currentExp.highlights.push(line.replace(BULLET_LINE_REGEX, ''));
       }
     }
     if (currentExp) experience.push(currentExp);
   }
 
-  // Projects extraction
-  const projSec = sections.find((s) => s.section_type === 'projects');
+  // Projects extraction (combine all project-typed sections; handle wrapped PDF bullets cleanly)
+  const projSections = sections.filter((s) => s.section_type === 'projects');
   const projects: ParsedResumeData['projects'] = [];
-  if (projSec) {
-    const projLines = projSec.content.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  for (const projSec of projSections) {
+    const rawProjLines = projSec.content.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    // Rejoin PDF wrapped continuation lines onto previous bullet/paragraph unless the line looks like a new project title
+    const mergedLines: string[] = [];
+    for (const line of rawProjLines) {
+      const isBullet = BULLET_LINE_REGEX.test(line);
+      const isTitleCandidate =
+        !isBullet &&
+        (/\|/.test(line) ||
+          (/^[A-Z]/.test(line) &&
+            line.length <= 85 &&
+            !/[.,;]$/.test(line) &&
+            (mergedLines.length === 0 || BULLET_LINE_REGEX.test(mergedLines[mergedLines.length - 1]))));
+      if (isBullet || isTitleCandidate) {
+        mergedLines.push(line);
+      } else if (mergedLines.length > 0) {
+        const prev = mergedLines[mergedLines.length - 1];
+        mergedLines[mergedLines.length - 1] = prev.endsWith('-') ? `${prev.slice(0, -1)}${line}` : `${prev} ${line}`;
+      } else {
+        mergedLines.push(line);
+      }
+    }
+
     let currentProj: ParsedResumeData['projects'][number] | null = null;
-    for (const line of projLines) {
-      const isBullet = /^[-•*]\s+/.test(line);
-      if (!isBullet && line.length <= 120) {
+    for (const line of mergedLines) {
+      const isBullet = BULLET_LINE_REGEX.test(line);
+      if (!isBullet && line.length <= 130) {
         if (currentProj) projects.push(currentProj);
         const projName = line.split(/[|–:-]/)[0].trim();
         const techHits = extractSkillsFromText(line).map((s) => s.canonical);
@@ -364,15 +404,15 @@ export function heuristicParseResume(rawText: string, sections: ResumeSectionRec
           confidence: 0.85,
         };
       } else if (currentProj) {
-        const cleanBullet = line.replace(/^[-•*]\s+/, '');
+        const cleanBullet = line.replace(BULLET_LINE_REGEX, '');
         const techHits = extractSkillsFromText(cleanBullet).map((s) => s.canonical);
         currentProj.technologies = Array.from(new Set([...currentProj.technologies, ...techHits]));
-        if (/\d+%|\d+x|reduced|improved|increased|saved|latency|users/i.test(cleanBullet)) {
+        if (/\d+%|\d+x|reduced|improved|increased|saved|latency|users|fault tolerance|real-time/i.test(cleanBullet)) {
           currentProj.outcomes.push(cleanBullet);
         } else {
           currentProj.responsibilities.push(cleanBullet);
         }
-        if (!currentProj.description || currentProj.description === currentProj.name) {
+        if (!currentProj.description || currentProj.description === currentProj.name || currentProj.description.includes('|')) {
           currentProj.description = cleanBullet;
         }
       }
@@ -385,7 +425,7 @@ export function heuristicParseResume(rawText: string, sections: ResumeSectionRec
   const certifications = certSec
     ? certSec.content
         .split(/\n+/)
-        .map((l) => l.replace(/^[-•*]\s+/, '').trim())
+        .map((l) => l.replace(BULLET_LINE_REGEX, '').trim())
         .filter(Boolean)
     : [];
 
@@ -393,7 +433,7 @@ export function heuristicParseResume(rawText: string, sections: ResumeSectionRec
   const achievements = achSec
     ? achSec.content
         .split(/\n+/)
-        .map((l) => l.replace(/^[-•*]\s+/, '').trim())
+        .map((l) => l.replace(BULLET_LINE_REGEX, '').trim())
         .filter(Boolean)
     : [];
 
@@ -406,8 +446,8 @@ export function heuristicParseResume(rawText: string, sections: ResumeSectionRec
       headline: experience[0]?.title || '',
       summary: summarySec ? summarySec.content.slice(0, 600) : '',
       portfolio_url: portfolioUrl,
-      github_url: githubMatch ? githubMatch[0] : '',
-      linkedin_url: linkedinMatch ? linkedinMatch[0] : '',
+      github_url: normalizeWebUrl(githubMatch ? githubMatch[0] : ''),
+      linkedin_url: normalizeWebUrl(linkedinMatch ? linkedinMatch[0] : ''),
     },
     education,
     skills: skillsBucket,

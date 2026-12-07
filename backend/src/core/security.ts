@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import net from 'node:net';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
@@ -122,4 +123,29 @@ export function maskSecret(secret: string): string {
   if (!secret) return '';
   if (secret.length <= 8) return '****';
   return `${secret.slice(0, 4)}...${secret.slice(-4)}`;
+}
+
+function getCipherKey(): Buffer {
+  return crypto.createHash('sha256').update(getEnv().JWT_SECRET).digest();
+}
+
+export function encryptSecret(plaintext: string): string {
+  if (!plaintext) return '';
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getCipherKey(), iv);
+  const enc = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64')}:${tag.toString('base64')}:${enc.toString('base64')}`;
+}
+
+export function decryptSecret(payload: string): string {
+  if (!payload) return '';
+  const parts = payload.split(':');
+  if (parts.length !== 3) return '';
+  const iv = Buffer.from(parts[0], 'base64');
+  const tag = Buffer.from(parts[1], 'base64');
+  const enc = Buffer.from(parts[2], 'base64');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', getCipherKey(), iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
 }

@@ -10,7 +10,7 @@ import {
   PageHeader,
   StatusBadge,
 } from '../components/Badges';
-import { extractErrorMessage, jobsApi } from '../services/api';
+import { extractErrorMessage, jobsApi, sourcesApi } from '../services/api';
 import type { JobDto } from '../types/api';
 
 export function JobDiscoveryPage() {
@@ -53,7 +53,11 @@ export function JobDiscoveryPage() {
     setError(null);
     setMessage(null);
     try {
-      const res = await jobsApi.discover({ keywords: search || undefined });
+      const existingSources = await sourcesApi.list();
+      if (existingSources.length === 0) {
+        await sourcesApi.seedDefaults();
+      }
+      const res = await jobsApi.discover({ keywords: search || undefined, limit: 25 });
       setMessage(`Synced ${res.sourcesProcessed} enabled source(s) and recalculated matches.`);
       await load();
     } catch (err) {

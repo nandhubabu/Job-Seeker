@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, FileText, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, FileText, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { EmptyState, ErrorBanner, LoadingState, PageHeader } from '../components/Badges';
 import { extractErrorMessage, resumeApi } from '../services/api';
 import type { ParsedResumeData, ResumeDto } from '../types/api';
@@ -67,6 +67,24 @@ export function ResumeManagerPage() {
       const updated = await resumeApi.approveProfile(selected.id, editableJson, true, true);
       setSelected(updated);
       setMessage('Resume approved and synced to your verified Candidate Profile!');
+      await load(updated.id);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReanalyze = async () => {
+    if (!selected) return;
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const updated = await resumeApi.analyze(selected.id);
+      setSelected(updated);
+      setEditableJson(updated.extracted_json);
+      setMessage('Re-analyzed resume with current parser / AI model.');
       await load(updated.id);
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -177,15 +195,26 @@ export function ResumeManagerPage() {
                     {selected.analysis_meta.model_provider}:{selected.analysis_meta.model_name}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleApprove}
-                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  Approve & Sync to Profile
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleReanalyze}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} />
+                    Re-analyze
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleApprove}
+                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    Approve & Sync to Profile
+                  </button>
+                </div>
               </div>
 
               {(selected.analysis_meta.missing_or_ambiguous?.length ?? 0) > 0 && (

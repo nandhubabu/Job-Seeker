@@ -163,6 +163,7 @@ export const exportsApi = {
 export const sourcesApi = {
   types: () => api.get('/sources/types').then((r) => r.data.items),
   list: () => api.get<{ items: JobSourceDto[] }>('/sources').then((r) => r.data.items),
+  seedDefaults: () => api.post<{ items: JobSourceDto[] }>('/sources/seed-defaults').then((r) => r.data.items),
   create: (payload: Partial<JobSourceDto>) => api.post<{ source: JobSourceDto }>('/sources', payload).then((r) => r.data.source),
   update: (id: string, patch: Partial<JobSourceDto>) =>
     api.put<{ source: JobSourceDto }>(`/sources/${id}`, patch).then((r) => r.data.source),
@@ -173,6 +174,10 @@ export const sourcesApi = {
 export const aiApi = {
   models: () => api.get<{ items: ModelConfigDto[] }>('/ai/models').then((r) => r.data.items),
   providersStatus: () => api.get('/ai/providers-status').then((r) => r.data.providers),
+  saveProvider: (payload: { provider: string; api_key?: string; base_url?: string; is_enabled?: boolean }) =>
+    api.put('/ai/providers', payload).then((r) => r.data),
+  testProvider: (payload: { provider: string; model_name: string }) =>
+    api.post<{ ok: boolean; latencyMs: number; message: string }>('/ai/test-provider', payload).then((r) => r.data),
   updateConfig: (payload: Partial<ModelConfigDto> & { task_name: string }) =>
     api.put<{ items: ModelConfigDto[] }>('/ai/configuration', payload).then((r) => r.data.items),
   executionLogs: () => api.get('/ai/execution-logs').then((r) => r.data.items),

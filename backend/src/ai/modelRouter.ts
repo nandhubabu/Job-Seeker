@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { getDb, parseBoolColumn, parseJsonColumn } from '../database/client';
 import { createLogger } from '../core/logger';
+import { decryptSecret } from '../core/security';
 import {
   type AIProviderName,
   type LLMCallInput,
@@ -279,6 +280,13 @@ export async function runRoutedTask<T>(options: {
   }
 
   const registry = getProviderRegistry();
+  const db = getDb();
+  const savedCredsRows = await db.query<{ provider: string; encrypted_api_key: string; base_url: string; is_enabled: unknown }>(
+    `SELECT provider, encrypted_api_key, base_url, is_enabled FROM user_ai_providers WHERE user_id = $1`,
+    [options.userId]
+  ).catch(() => []);
+  const savedCreds = new Map(savedCredsRows.map((r) => [r.provider, r]));
+
   const attemptProviders: Array<{ provider: AIProviderName; modelName: string }> = [
     { provider: cfg.provider, modelName: cfg.model_name },
   ];
@@ -293,7 +301,12 @@ export async function runRoutedTask<T>(options: {
     const target = attemptProviders[pIdx];
     if (target.provider === 'heuristic') break;
     const adapter = registry[target.provider];
-    if (!adapter || !adapter.isConfigured()) {
+    const credRow = savedCreds.get(target.provider);
+    const userApiKey = credRow?.encrypted_api_key ? decryptSecret(credRow.encrypted_api_key) : '';
+    const userBaseUrl = credRow?.base_url || '';
+    const hasUserCred = Boolean(credRow && parseBoolColumn(credRow.is_enabled) && (userApiKey || userBaseUrl));
+
+    if (!adapter || (!adapter.isConfigured() && !hasUserCred)) {
       lastError = `Provider '${target.provider}' is not configured with credentials`;
       continue;
     }
@@ -308,6 +321,8 @@ export async function runRoutedTask<T>(options: {
           maxTokens: cfg.max_tokens,
           timeoutMs: cfg.timeout_ms,
           expectJson: options.prompt.expectJson,
+          apiKey: userApiKey || undefined,
+          baseUrl: userBaseUrl || undefined,
         };
         const res = await adapter.complete(callInput);
         const parsed = options.prompt.expectJson ? extractJsonObject(res.content) : res.content;

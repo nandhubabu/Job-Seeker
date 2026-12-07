@@ -1,9 +1,11 @@
 import { ValidationError } from '../core/errors';
 import { AdzunaConnector } from './adzuna';
+import { ArbeitnowConnector } from './arbeitnow';
 import { AshbyConnector } from './ashby';
 import { type JobConnector } from './base';
 import { GreenhouseConnector } from './greenhouse';
 import { LeverConnector } from './lever';
+import { RemotiveConnector } from './remotive';
 import { UrlImporterConnector } from './urlImporter';
 
 const CONNECTORS: Record<string, JobConnector> = {
@@ -11,6 +13,8 @@ const CONNECTORS: Record<string, JobConnector> = {
   lever: new LeverConnector(),
   ashby: new AshbyConnector(),
   adzuna: new AdzunaConnector(),
+  remotive: new RemotiveConnector(),
+  arbeitnow: new ArbeitnowConnector(),
   url_import: new UrlImporterConnector(),
 };
 
@@ -52,6 +56,18 @@ export function listSupportedConnectorTypes(): Array<{
       name: 'Adzuna Jobs API',
       requiresCredentials: true,
       configFields: ['country', 'appId (env)', 'appKey (env)'],
+    },
+    {
+      type: 'remotive',
+      name: 'Remotive Remote Tech Jobs API',
+      requiresCredentials: false,
+      configFields: ['category', 'limit'],
+    },
+    {
+      type: 'arbeitnow',
+      name: 'Arbeitnow Public Job Board API',
+      requiresCredentials: false,
+      configFields: ['limit'],
     },
     {
       type: 'url_import',

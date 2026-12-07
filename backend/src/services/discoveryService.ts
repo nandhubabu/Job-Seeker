@@ -581,6 +581,51 @@ export async function createJobSource(
   return list.find((s) => s.id === id)!;
 }
 
+export async function seedDefaultJobSources(userId: string) {
+  const existing = await listJobSources(userId);
+  if (existing.length > 0) return existing;
+
+  const defaults = [
+    {
+      name: 'Remotive Remote Tech Jobs',
+      connector_type: 'remotive',
+      base_url: 'https://remotive.com/api/remote-jobs',
+      config: { limit: 25 },
+      schedule_interval: 'daily',
+      is_enabled: true,
+    },
+    {
+      name: 'Arbeitnow Public Tech Board',
+      connector_type: 'arbeitnow',
+      base_url: 'https://www.arbeitnow.com/api/job-board-api',
+      config: { limit: 25 },
+      schedule_interval: 'daily',
+      is_enabled: true,
+    },
+    {
+      name: 'Cloudflare (Greenhouse)',
+      connector_type: 'greenhouse',
+      base_url: 'https://boards.greenhouse.io/cloudflare',
+      config: { boardToken: 'cloudflare', companyName: 'Cloudflare' },
+      schedule_interval: 'daily',
+      is_enabled: true,
+    },
+    {
+      name: 'Linear (Ashby)',
+      connector_type: 'ashby',
+      base_url: 'https://jobs.ashbyhq.com/linear',
+      config: { boardName: 'linear', companyName: 'Linear' },
+      schedule_interval: 'daily',
+      is_enabled: true,
+    },
+  ];
+
+  for (const src of defaults) {
+    await createJobSource(userId, src);
+  }
+  return listJobSources(userId);
+}
+
 export async function updateJobSource(
   userId: string,
   sourceId: string,

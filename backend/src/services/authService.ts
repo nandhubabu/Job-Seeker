@@ -4,6 +4,7 @@ import { ConflictError, NotFoundError, UnauthorizedError } from '../core/errors'
 import { hashPassword, signAccessToken, verifyPassword } from '../core/security';
 import { getDb, parseBoolColumn, parseJsonColumn } from '../database/client';
 import { ensureDefaultModelConfigs } from '../ai/modelRouter';
+import { seedDefaultJobSources } from './discoveryService';
 
 export interface PublicUser {
   id: string;
@@ -75,6 +76,7 @@ export async function registerUser(input: {
   });
 
   await ensureDefaultModelConfigs(userId);
+  await seedDefaultJobSources(userId);
   await recordAuditLog({
     userId,
     action: 'user.register',

@@ -7,7 +7,7 @@ import type { JobSourceDto } from '../types/api';
 export function JobSourcesPage() {
   const [sources, setSources] = useState<JobSourceDto[]>([]);
   const [name, setName] = useState('');
-  const [connectorType, setConnectorType] = useState('greenhouse');
+  const [connectorType, setConnectorType] = useState('remotive');
   const [boardSlug, setBoardSlug] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [schedule, setSchedule] = useState('manual');
@@ -76,11 +76,35 @@ export function JobSourcesPage() {
     }
   };
 
+  const handleSeedDefaults = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await sourcesApi.seedDefaults();
+      setMessage('Loaded recommended public job sources (Remotive, Arbeitnow, Cloudflare Greenhouse, Linear Ashby).');
+      await load();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader
         title="Job Sources & Connectors"
-        subtitle="Configure official ATS job board APIs (Greenhouse, Lever, Ashby, Adzuna) and synchronization schedules."
+        subtitle="Configure official ATS job board APIs (Remotive, Arbeitnow, Greenhouse, Lever, Ashby, Adzuna) and sync schedules."
+        actions={
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleSeedDefaults}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Plus className="h-4 w-4" /> Load Public Sources
+          </button>
+        }
       />
 
       <ErrorBanner message={error} />
@@ -103,6 +127,8 @@ export function JobSourcesPage() {
           onChange={(e) => setConnectorType(e.target.value)}
           className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
         >
+          <option value="remotive">Remotive Remote Jobs API (Free)</option>
+          <option value="arbeitnow">Arbeitnow Public Board API (Free)</option>
           <option value="greenhouse">Greenhouse Board API</option>
           <option value="lever">Lever Postings API</option>
           <option value="ashby">Ashby Board API</option>
@@ -111,8 +137,14 @@ export function JobSourcesPage() {
         <input
           value={boardSlug}
           onChange={(e) => setBoardSlug(e.target.value)}
-          placeholder={connectorType === 'adzuna' ? 'Country (e.g., in)' : 'Board token / slug'}
-          required={connectorType !== 'adzuna'}
+          placeholder={
+            connectorType === 'remotive' || connectorType === 'arbeitnow'
+              ? 'Optional category / filter'
+              : connectorType === 'adzuna'
+                ? 'Country (e.g., in)'
+                : 'Board token / slug'
+          }
+          required={!['adzuna', 'remotive', 'arbeitnow'].includes(connectorType)}
           className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
         />
         <select value={schedule} onChange={(e) => setSchedule(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">

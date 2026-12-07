@@ -115,13 +115,19 @@ class SqliteClient implements DatabaseClient {
 
   async migrate(): Promise<void> {
     const migDir = path.resolve(__dirname, '../../migrations');
-    const sqlPath = path.join(migDir, '001_initial_sqlite.sql');
-    const sql = fs.readFileSync(sqlPath, 'utf-8');
-    await this.execScript(sql);
-    await this.execute(
-      `INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
-      ['001_initial']
-    );
+    const files = fs
+      .readdirSync(migDir)
+      .filter((f) => f.endsWith('_sqlite.sql'))
+      .sort();
+    for (const file of files) {
+      const sql = fs.readFileSync(path.join(migDir, file), 'utf-8');
+      await this.execScript(sql);
+      const version = file.replace(/_sqlite\.sql$/, '');
+      await this.execute(
+        `INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
+        [version]
+      );
+    }
     log.info('SQLite migrations applied');
   }
 
@@ -173,13 +179,19 @@ class PostgresQueryWrapper implements DatabaseClient {
 
   async migrate(): Promise<void> {
     const migDir = path.resolve(__dirname, '../../migrations');
-    const sqlPath = path.join(migDir, '001_initial_postgres.sql');
-    const sql = fs.readFileSync(sqlPath, 'utf-8');
-    await this.execScript(sql);
-    await this.execute(
-      `INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
-      ['001_initial']
-    );
+    const files = fs
+      .readdirSync(migDir)
+      .filter((f) => f.endsWith('_postgres.sql'))
+      .sort();
+    for (const file of files) {
+      const sql = fs.readFileSync(path.join(migDir, file), 'utf-8');
+      await this.execScript(sql);
+      const version = file.replace(/_postgres\.sql$/, '');
+      await this.execute(
+        `INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
+        [version]
+      );
+    }
     log.info('PostgreSQL migrations applied');
   }
 
