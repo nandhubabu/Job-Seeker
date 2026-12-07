@@ -1,0 +1,181 @@
+import { useEffect, useState } from 'react';
+import { Plus, RefreshCw } from 'lucide-react';
+import { EmptyState, ErrorBanner, LoadingState, PageHeader, StatusBadge } from '../components/Badges';
+import { extractErrorMessage, sourcesApi } from '../services/api';
+import type { JobSourceDto } from '../types/api';
+
+export function JobSourcesPage() {
+  const [sources, setSources] = useState<JobSourceDto[]>([]);
+  const [name, setName] = useState('');
+  const [connectorType, setConnectorType] = useState('greenhouse');
+  const [boardSlug, setBoardSlug] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [schedule, setSchedule] = useState('manual');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const items = await sourcesApi.list();
+      setSources(items);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const config: Record<string, unknown> = { companyName: companyName || boardSlug };
+      if (connectorType === 'greenhouse') config.boardToken = boardSlug;
+      if (connectorType === 'lever') config.companySlug = boardSlug;
+      if (connectorType === 'ashby') config.boardName = boardSlug;
+
+      await sourcesApi.create({
+        name,
+        connector_type: connectorType,
+        schedule_interval: schedule,
+        config,
+        is_enabled: true,
+      });
+      setName('');
+      setBoardSlug('');
+      setCompanyName('');
+      setMessage('Job source connector added.');
+      await load();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSync = async (sourceId: string) => {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await sourcesApi.sync(sourceId);
+      setMessage(`Sync complete: ${res.sync.fetched} fetched, ${res.sync.created} new, ${res.sync.duplicates} duplicates skipped.`);
+      await load();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <PageHeader
+        title="Job Sources & Connectors"
+        subtitle="Configure official ATS job board APIs (Greenhouse, Lever, Ashby, Adzuna) and synchronization schedules."
+      />
+
+      <ErrorBanner message={error} />
+      {message && (
+        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {message}
+        </div>
+      )}
+
+      <form onSubmit={handleCreate} className="mb-6 grid gap-3 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-5">
+        <input
+          required
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Source label (e.g., Stripe GH)"
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+        />
+        <select
+          value={connectorType}
+          onChange={(e) => setConnectorType(e.target.value)}
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+        >
+          <option value="greenhouse">Greenhouse Board API</option>
+          <option value="lever">Lever Postings API</option>
+          <option value="ashby">Ashby Board API</option>
+          <option value="adzuna">Adzuna Jobs API (Requires Key)</option>
+        </select>
+        <input
+          value={boardSlug}
+          onChange={(e) => setBoardSlug(e.target.value)}
+          placeholder={connectorType === 'adzuna' ? 'Country (e.g., in)' : 'Board token / slug'}
+          required={connectorType !== 'adzuna'}
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+        />
+        <select value={schedule} onChange={(e) => setSchedule(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+          <option value="manual">Manual</option>
+          <option value="6h">Every 6 hours</option>
+          <option value="12h">Every 12 hours</option>
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+        </select>
+        <button
+          type="submit"
+          disabled={busy}
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-indigo-700"
+        >
+          <Plus className="h-4 w-4" /> Add Source
+        </button>
+      </form>
+
+      {loading ? (
+        <LoadingState label="Loading connectors..." />
+      ) : sources.length === 0 ? (
+        <EmptyState
+          title="No job sources configured"
+          description="Add a Greenhouse, Lever, Ashby, or Adzuna source above to start discovering live vacancies."
+        />
+      ) : (
+        <div className="space-y-3">
+          {sources.map((s) => (
+            <div key={s.id} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-base font-semibold text-slate-900">{s.name}</span>
+                  <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">{s.connector_type}</span>
+                  <StatusBadge status={s.last_status} />
+                </div>
+                <div className="mt-1 text-xs text-slate-500">
+                  Schedule: {s.schedule_interval} • Discovered: {s.jobs_discovered_count} • Last synced:{' '}
+                  {s.last_synced_at ? new Date(s.last_synced_at).toLocaleString() : 'Never'}
+                </div>
+                {s.last_error && <div className="mt-1 text-xs text-rose-600">Error: {s.last_error}</div>}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void sourcesApi.update(s.id, { is_enabled: !s.is_enabled }).then(load)}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  {s.is_enabled ? 'Disable' : 'Enable'}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleSync(s.id)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} /> Sync Now
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
