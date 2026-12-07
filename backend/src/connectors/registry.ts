@@ -1,0 +1,63 @@
+import { ValidationError } from '../core/errors';
+import { AdzunaConnector } from './adzuna';
+import { AshbyConnector } from './ashby';
+import { type JobConnector } from './base';
+import { GreenhouseConnector } from './greenhouse';
+import { LeverConnector } from './lever';
+import { UrlImporterConnector } from './urlImporter';
+
+const CONNECTORS: Record<string, JobConnector> = {
+  greenhouse: new GreenhouseConnector(),
+  lever: new LeverConnector(),
+  ashby: new AshbyConnector(),
+  adzuna: new AdzunaConnector(),
+  url_import: new UrlImporterConnector(),
+};
+
+export function getConnector(connectorType: string): JobConnector {
+  const connector = CONNECTORS[connectorType.toLowerCase()];
+  if (!connector) {
+    throw new ValidationError(`Unsupported job connector type '${connectorType}'.`);
+  }
+  return connector;
+}
+
+export function listSupportedConnectorTypes(): Array<{
+  type: string;
+  name: string;
+  requiresCredentials: boolean;
+  configFields: string[];
+}> {
+  return [
+    {
+      type: 'greenhouse',
+      name: 'Greenhouse Job Board API',
+      requiresCredentials: false,
+      configFields: ['boardToken', 'companyName'],
+    },
+    {
+      type: 'lever',
+      name: 'Lever Postings API',
+      requiresCredentials: false,
+      configFields: ['companySlug', 'companyName'],
+    },
+    {
+      type: 'ashby',
+      name: 'Ashby Public Job Board API',
+      requiresCredentials: false,
+      configFields: ['boardName', 'companyName'],
+    },
+    {
+      type: 'adzuna',
+      name: 'Adzuna Jobs API',
+      requiresCredentials: true,
+      configFields: ['country', 'appId (env)', 'appKey (env)'],
+    },
+    {
+      type: 'url_import',
+      name: 'User-Provided Job URLs',
+      requiresCredentials: false,
+      configFields: ['urls'],
+    },
+  ];
+}
