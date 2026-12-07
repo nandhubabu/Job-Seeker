@@ -40,7 +40,17 @@ router.post(
 
 const createSourceSchema = z.object({
   name: z.string().min(1).max(120),
-  connector_type: z.enum(['greenhouse', 'lever', 'ashby', 'adzuna', 'remotive', 'arbeitnow', 'url_import']),
+  connector_type: z.enum([
+    'greenhouse',
+    'lever',
+    'ashby',
+    'adzuna',
+    'remotive',
+    'arbeitnow',
+    'technopark',
+    'infopark',
+    'url_import',
+  ]),
   base_url: z.string().optional(),
   config: z.record(z.unknown()).optional(),
   schedule_interval: z.enum(['manual', '6h', '12h', 'daily', 'weekly']).optional(),

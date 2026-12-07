@@ -35,8 +35,9 @@ async function main() {
 
     const sources = await seedDefaultJobSources(u.id);
     for (const s of sources) {
+      if (s.last_status !== 'never') continue;
       try {
-        const res = await syncJobSource(u.id, s.id, { limit: 10 });
+        const res = await syncJobSource(u.id, s.id, { limit: s.connector_type === 'infopark' ? 60 : 25 });
         console.log(`Synced ${s.name}:`, res);
       } catch (err) {
         console.warn(`Sync warning ${s.name}:`, err instanceof Error ? err.message : String(err));

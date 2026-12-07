@@ -14,6 +14,7 @@ import type { JobMatchDto } from '../types/api';
 
 export function RecommendedJobsPage() {
   const [matches, setMatches] = useState<JobMatchDto[]>([]);
+  const [fresherOnly, setFresherOnly] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +22,7 @@ export function RecommendedJobsPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const items = await matchesApi.list();
+      const items = await matchesApi.list(fresherOnly ? { fresher_only: 'true' } : undefined);
       setMatches(items);
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -32,7 +33,7 @@ export function RecommendedJobsPage() {
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [fresherOnly]);
 
   const handleRecalculate = async () => {
     setBusy(true);
@@ -61,15 +62,26 @@ export function RecommendedJobsPage() {
         title="Recommended Jobs"
         subtitle="Vacancies ranked by the 6-factor hybrid matching engine with separate eligibility checks."
         actions={
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleRecalculate}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
-            Recalculate All Matches
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-800">
+              <input
+                type="checkbox"
+                checked={fresherOnly}
+                onChange={(e) => setFresherOnly(e.target.checked)}
+                className="rounded border-indigo-300 text-indigo-600"
+              />
+              Fresher Only
+            </label>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleRecalculate}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
+              Recalculate All Matches
+            </button>
+          </div>
         }
       />
 

@@ -86,7 +86,7 @@ export function heuristicParseJobDescription(title: string, description: string,
   } else if (minOnlyMatch) {
     expMin = Number(minOnlyMatch[1]);
     expText = minOnlyMatch[0];
-  } else if (/\b(fresher|entry[- ]level|new grad|graduate)\b/i.test(combined)) {
+  } else if (/\b(freshers?|entry[- ]level|new grad|graduate|trainee|intern(?:ship)?)\b/i.test(combined)) {
     expMin = 0;
     expMax = 1;
     expText = 'Fresher / Entry-level (0-1 years)';

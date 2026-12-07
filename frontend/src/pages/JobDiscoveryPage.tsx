@@ -17,7 +17,9 @@ export function JobDiscoveryPage() {
   const [jobs, setJobs] = useState<JobDto[]>([]);
   const [search, setSearch] = useState('');
   const [workMode, setWorkMode] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('');
   const [minScore, setMinScore] = useState('');
+  const [fresherOnly, setFresherOnly] = useState(true);
   const [sortBy, setSortBy] = useState('highest_match');
   const [importUrl, setImportUrl] = useState('');
   const [showManual, setShowManual] = useState(false);
@@ -33,7 +35,9 @@ export function JobDiscoveryPage() {
       const res = await jobsApi.list({
         search: search || undefined,
         work_mode: workMode || undefined,
+        source: sourceFilter || undefined,
         min_score: minScore || undefined,
+        fresher_only: fresherOnly ? 'true' : undefined,
         sort_by: sortBy,
       });
       setJobs(res.items);
@@ -46,7 +50,7 @@ export function JobDiscoveryPage() {
 
   useEffect(() => {
     void load();
-  }, [sortBy, workMode]);
+  }, [sortBy, workMode, sourceFilter, fresherOnly]);
 
   const handleDiscover = async () => {
     setBusy(true);
@@ -181,7 +185,7 @@ export function JobDiscoveryPage() {
         </form>
       )}
 
-      <div className="mb-6 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 lg:grid-cols-5">
+      <div className="mb-6 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 lg:grid-cols-6">
         <div className="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-1.5 lg:col-span-2">
           <Search className="h-4 w-4 text-slate-400" />
           <input
@@ -192,6 +196,16 @@ export function JobDiscoveryPage() {
             className="w-full text-sm focus:outline-none"
           />
         </div>
+        <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+          <option value="">All Sources</option>
+          <option value="infopark">Infopark Kerala</option>
+          <option value="technopark">Technopark Trivandrum</option>
+          <option value="remotive">Remotive</option>
+          <option value="arbeitnow">Arbeitnow</option>
+          <option value="greenhouse">Greenhouse</option>
+          <option value="ashby">Ashby</option>
+          <option value="lever">Lever</option>
+        </select>
         <select value={workMode} onChange={(e) => setWorkMode(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
           <option value="">All Work Modes</option>
           <option value="remote">Remote</option>
@@ -216,21 +230,32 @@ export function JobDiscoveryPage() {
           </button>
         </div>
 
-        <form onSubmit={handleImportUrl} className="flex gap-2 lg:col-span-5">
-          <div className="flex flex-1 items-center gap-2 rounded-lg border border-slate-300 px-3 py-1.5">
-            <Link2 className="h-4 w-4 text-slate-400" />
+        <div className="flex flex-wrap items-center justify-between gap-3 lg:col-span-6">
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800">
             <input
-              type="url"
-              value={importUrl}
-              onChange={(e) => setImportUrl(e.target.value)}
-              placeholder="Import a public job link (https://...)"
-              className="w-full text-sm focus:outline-none"
+              type="checkbox"
+              checked={fresherOnly}
+              onChange={(e) => setFresherOnly(e.target.checked)}
+              className="rounded border-indigo-300 text-indigo-600"
             />
-          </div>
-          <button type="submit" disabled={busy} className="rounded-lg border border-slate-300 px-4 py-1.5 text-sm font-medium hover:bg-slate-50">
-            Import URL
-          </button>
-        </form>
+            Fresher / Entry-Level Jobs Only (0–1 yrs, Trainee, Intern)
+          </label>
+          <form onSubmit={handleImportUrl} className="flex flex-1 gap-2">
+            <div className="flex flex-1 items-center gap-2 rounded-lg border border-slate-300 px-3 py-1.5">
+              <Link2 className="h-4 w-4 text-slate-400" />
+              <input
+                type="url"
+                value={importUrl}
+                onChange={(e) => setImportUrl(e.target.value)}
+                placeholder="Import a company career / job link (https://...)"
+                className="w-full text-sm focus:outline-none"
+              />
+            </div>
+            <button type="submit" disabled={busy} className="rounded-lg border border-slate-300 px-4 py-1.5 text-sm font-medium hover:bg-slate-50">
+              Import URL
+            </button>
+          </form>
+        </div>
       </div>
 
       {loading ? (

@@ -19,6 +19,7 @@ router.get(
       min_score: typeof q.min_score === 'string' && q.min_score ? Number(q.min_score) : undefined,
       category: typeof q.category === 'string' ? q.category : undefined,
       eligibility: typeof q.eligibility === 'string' ? q.eligibility : undefined,
+      fresher_only: q.fresher_only === 'true',
     });
     res.json({ items });
   })

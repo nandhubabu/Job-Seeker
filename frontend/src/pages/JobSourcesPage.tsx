@@ -127,6 +127,8 @@ export function JobSourcesPage() {
           onChange={(e) => setConnectorType(e.target.value)}
           className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
         >
+          <option value="infopark">Infopark Kochi / Kerala (Free)</option>
+          <option value="technopark">Technopark Trivandrum (Free)</option>
           <option value="remotive">Remotive Remote Jobs API (Free)</option>
           <option value="arbeitnow">Arbeitnow Public Board API (Free)</option>
           <option value="greenhouse">Greenhouse Board API</option>
@@ -138,13 +140,13 @@ export function JobSourcesPage() {
           value={boardSlug}
           onChange={(e) => setBoardSlug(e.target.value)}
           placeholder={
-            connectorType === 'remotive' || connectorType === 'arbeitnow'
-              ? 'Optional category / filter'
+            ['remotive', 'arbeitnow', 'infopark', 'technopark'].includes(connectorType)
+              ? 'Optional search / category'
               : connectorType === 'adzuna'
                 ? 'Country (e.g., in)'
                 : 'Board token / slug'
           }
-          required={!['adzuna', 'remotive', 'arbeitnow'].includes(connectorType)}
+          required={!['adzuna', 'remotive', 'arbeitnow', 'infopark', 'technopark'].includes(connectorType)}
           className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
         />
         <select value={schedule} onChange={(e) => setSchedule(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">

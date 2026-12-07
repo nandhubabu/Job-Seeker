@@ -4,8 +4,10 @@ import { ArbeitnowConnector } from './arbeitnow';
 import { AshbyConnector } from './ashby';
 import { type JobConnector } from './base';
 import { GreenhouseConnector } from './greenhouse';
+import { InfoparkConnector } from './infopark';
 import { LeverConnector } from './lever';
 import { RemotiveConnector } from './remotive';
+import { TechnoparkConnector } from './technopark';
 import { UrlImporterConnector } from './urlImporter';
 
 const CONNECTORS: Record<string, JobConnector> = {
@@ -15,6 +17,8 @@ const CONNECTORS: Record<string, JobConnector> = {
   adzuna: new AdzunaConnector(),
   remotive: new RemotiveConnector(),
   arbeitnow: new ArbeitnowConnector(),
+  technopark: new TechnoparkConnector(),
+  infopark: new InfoparkConnector(),
   url_import: new UrlImporterConnector(),
 };
 
@@ -66,6 +70,18 @@ export function listSupportedConnectorTypes(): Array<{
     {
       type: 'arbeitnow',
       name: 'Arbeitnow Public Job Board API',
+      requiresCredentials: false,
+      configFields: ['limit'],
+    },
+    {
+      type: 'technopark',
+      name: 'Technopark Trivandrum Official Jobs',
+      requiresCredentials: false,
+      configFields: ['search', 'limit'],
+    },
+    {
+      type: 'infopark',
+      name: 'Infopark Kochi / Kerala Official Jobs',
       requiresCredentials: false,
       configFields: ['limit'],
     },

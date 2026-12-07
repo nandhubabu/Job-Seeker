@@ -359,6 +359,45 @@ export async function ingestNormalizedJob(
   return { job, action: 'created' };
 }
 
+export function isFresherJob(job: {
+  title: string;
+  description: string;
+  experience_min_years: number | null;
+  experience_requirement: string;
+  employment_type: string;
+}): boolean {
+  const titleLower = job.title.toLowerCase();
+  const combined = `${job.title} ${job.experience_requirement} ${job.description}`.toLowerCase();
+
+  // Exclude explicit senior/lead/manager roles unless explicitly labeled intern/trainee/fresher
+  const isSeniorTitle = /\b(senior|sr\.?|staff|principal|lead|manager|director|architect|head of|vp|chief|iii|iv)\b/i.test(
+    titleLower
+  );
+  const isEntryKeyword = /\b(freshers?|entry[- ]level|new grad|graduate|trainee|intern(?:ship)?|junior|jr\.?|associate)\b/i.test(
+    combined
+  );
+
+  if (job.experience_min_years !== null && job.experience_min_years > 1) {
+    return false;
+  }
+  if (isSeniorTitle && !/\b(intern|trainee|fresher)\b/i.test(titleLower)) {
+    return false;
+  }
+  if (job.employment_type === 'internship' || job.employment_type === 'trainee') {
+    return true;
+  }
+  if (job.experience_min_years !== null && job.experience_min_years <= 1) {
+    return true;
+  }
+  if (isEntryKeyword) {
+    return true;
+  }
+  if (/\b0\s*[-–to]+\s*[12]\s*(?:yrs?|years?)\b/i.test(combined)) {
+    return true;
+  }
+  return false;
+}
+
 export async function listJobs(
   userId: string,
   filters: {
@@ -371,6 +410,7 @@ export async function listJobs(
     location?: string;
     min_score?: number;
     eligibility?: string;
+    fresher_only?: boolean;
     sort_by?: string;
     limit?: number;
     offset?: number;
@@ -435,6 +475,32 @@ export async function listJobs(
   }
 
   const whereSql = conditions.join(' AND ');
+  const limit = Math.min(200, Math.max(1, filters.limit ?? 50));
+  const offset = Math.max(0, filters.offset ?? 0);
+
+  if (filters.fresher_only) {
+    const allRows = await db.query<Record<string, unknown>>(
+      `SELECT j.*,
+              COALESCE(m.manual_override_score, m.match_score) AS match_score,
+              m.match_category,
+              m.eligibility_status,
+              m.matched_skills,
+              m.missing_skills,
+              a.status AS application_status
+       FROM jobs j
+       LEFT JOIN job_matches m ON m.job_id = j.id
+       LEFT JOIN applications a ON a.job_id = j.id AND a.user_id = j.user_id
+       WHERE ${whereSql}
+       ORDER BY ${orderClause}`,
+      params
+    );
+    const filtered = allRows.map(mapJobRow).filter((job) => isFresherJob(job));
+    return {
+      items: filtered.slice(offset, offset + limit),
+      total: filtered.length,
+    };
+  }
+
   const countRow = await db.queryOne<{ cnt: number }>(
     `SELECT COUNT(*) AS cnt
      FROM jobs j
@@ -443,8 +509,6 @@ export async function listJobs(
     params
   );
 
-  const limit = Math.min(200, Math.max(1, filters.limit ?? 50));
-  const offset = Math.max(0, filters.offset ?? 0);
   const limitParam = addParam(limit);
   const offsetParam = addParam(offset);
 
@@ -583,9 +647,25 @@ export async function createJobSource(
 
 export async function seedDefaultJobSources(userId: string) {
   const existing = await listJobSources(userId);
-  if (existing.length > 0) return existing;
+  const existingTypes = new Set(existing.map((e) => e.connector_type));
 
   const defaults = [
+    {
+      name: 'Infopark Kochi / Kerala Jobs',
+      connector_type: 'infopark',
+      base_url: 'https://infopark.in/companies/job-listing',
+      config: { limit: 60 },
+      schedule_interval: 'daily',
+      is_enabled: true,
+    },
+    {
+      name: 'Technopark Trivandrum Jobs',
+      connector_type: 'technopark',
+      base_url: 'https://technopark.in/job-search',
+      config: { limit: 30 },
+      schedule_interval: 'daily',
+      is_enabled: true,
+    },
     {
       name: 'Remotive Remote Tech Jobs',
       connector_type: 'remotive',
@@ -621,7 +701,9 @@ export async function seedDefaultJobSources(userId: string) {
   ];
 
   for (const src of defaults) {
-    await createJobSource(userId, src);
+    if (!existingTypes.has(src.connector_type)) {
+      await createJobSource(userId, src);
+    }
   }
   return listJobSources(userId);
 }
