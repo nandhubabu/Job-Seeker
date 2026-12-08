@@ -14,9 +14,36 @@ import {
   createResumeRecord,
   deleteResume,
   getResumeById,
+  getResumeDownloadInfo,
   listResumes,
+  replaceResumeFile,
+  setPrimaryResume,
   updateAndApproveResumeProfile,
 } from '../../services/resumeService';
+
+const MIME_BY_EXT: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.txt': 'text/plain',
+};
+
+async function storeUploadedResumeFile(file?: Express.Multer.File) {
+  if (!file) {
+    throw new ValidationError('Resume file is required (field name: "file").');
+  }
+  const ext = validateResumeFile(file.originalname, file.size);
+  const env = getEnv();
+  const resumesDir = path.join(env.storagePath, 'resumes');
+  const safeName = `${uuidv4()}_${sanitizeFilename(file.originalname)}`;
+  const storedPath = safeJoinPath(resumesDir, safeName);
+  await fs.writeFile(storedPath, file.buffer);
+  return {
+    originalFilename: sanitizeFilename(file.originalname),
+    storedPath,
+    mimeType: file.mimetype || MIME_BY_EXT[ext] || 'application/octet-stream',
+    fileSizeBytes: file.size,
+  };
+}
 
 const router = Router();
 const upload = multer({
@@ -30,35 +57,57 @@ router.post(
   '/upload',
   upload.single('file'),
   asyncHandler<AuthenticatedRequest>(async (req, res) => {
-    if (!req.file) {
-      throw new ValidationError('Resume file is required (field name: "file").');
-    }
-    const ext = validateResumeFile(req.file.originalname, req.file.size);
-    const env = getEnv();
-    const resumesDir = path.join(env.storagePath, 'resumes');
-    const safeName = `${uuidv4()}_${sanitizeFilename(req.file.originalname)}`;
-    const storedPath = safeJoinPath(resumesDir, safeName);
-    await fs.writeFile(storedPath, req.file.buffer);
-
+    const saved = await storeUploadedResumeFile(req.file);
     const versionLabel = typeof req.body?.version_label === 'string' ? req.body.version_label : '';
     const autoAnalyze = req.body?.auto_analyze !== 'false';
-    const mimeByExt: Record<string, string> = {
-      '.pdf': 'application/pdf',
-      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      '.txt': 'text/plain',
-    };
+    const setPrimary = req.body?.set_primary === 'true' || req.body?.set_primary === true;
 
     const resume = await createResumeRecord({
       userId: req.userId,
       versionLabel,
-      originalFilename: sanitizeFilename(req.file.originalname),
-      storedPath,
-      mimeType: req.file.mimetype || mimeByExt[ext] || 'application/octet-stream',
-      fileSizeBytes: req.file.size,
+      ...saved,
       autoAnalyze,
+      setPrimary,
     });
 
     res.status(201).json({ resume });
+  })
+);
+
+router.post(
+  '/:id/replace',
+  upload.single('file'),
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const saved = await storeUploadedResumeFile(req.file);
+    const versionLabel = typeof req.body?.version_label === 'string' ? req.body.version_label : undefined;
+    const autoAnalyze = req.body?.auto_analyze !== 'false';
+
+    const resume = await replaceResumeFile(req.userId, String(req.params.id), {
+      versionLabel,
+      ...saved,
+      autoAnalyze,
+    });
+
+    res.json({ resume });
+  })
+);
+
+router.post(
+  '/:id/set-primary',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const resume = await setPrimaryResume(req.userId, String(req.params.id));
+    res.json({ resume });
+  })
+);
+
+router.get(
+  '/:id/download',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const info = await getResumeDownloadInfo(req.userId, String(req.params.id));
+    const buf = await fs.readFile(info.filePath);
+    res.setHeader('Content-Type', info.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${info.filename}"`);
+    res.send(buf);
   })
 );
 

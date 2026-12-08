@@ -11,7 +11,7 @@ import { approveApplicationForSubmission, createApplication } from '../../src/se
 import { registerUser } from '../../src/services/authService';
 import { ingestNormalizedJob, isFresherJob, isSoftwareDeveloperJob } from '../../src/services/discoveryService';
 import { buildApplicationEmailDraft, saveSmtpSettings, sendApplicationEmail } from '../../src/services/emailService';
-import { createResumeRecord } from '../../src/services/resumeService';
+import { createResumeRecord, replaceResumeFile } from '../../src/services/resumeService';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -107,7 +107,7 @@ describe('Unit: Kerala IT Park Connectors, Fresher/Dev Filters & Email Applicati
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mail-resume-'));
     const resumePath = path.join(tmpDir, 'Mailer_Resume.txt');
     await fs.writeFile(resumePath, 'Mailer Candidate\nPython, React, PostgreSQL\nmailer.test@example.com', 'utf-8');
-    await createResumeRecord({
+    const resumeRecord = await createResumeRecord({
       userId: user.id,
       versionLabel: 'v1',
       originalFilename: 'Mailer_Resume.txt',
@@ -170,6 +170,19 @@ describe('Unit: Kerala IT Park Connectors, Fresher/Dev Filters & Email Applicati
       })
     ).rejects.toThrow(/review and approve/i);
 
+    const updatedResumePath = path.join(tmpDir, 'Mailer_Resume_v2.txt');
+    await fs.writeFile(updatedResumePath, 'Mailer Candidate\nPython, React, FastAPI\nmailer.test@example.com', 'utf-8');
+    await replaceResumeFile(user.id, resumeRecord.id, {
+      versionLabel: 'v2-updated',
+      originalFilename: 'Mailer_Resume_v2.txt',
+      storedPath: updatedResumePath,
+      mimeType: 'text/plain',
+      fileSizeBytes: 72,
+    });
+
+    const refreshedDraft = await buildApplicationEmailDraft(user.id, app.id, { attachmentType: 'uploaded_resume' });
+    expect(refreshedDraft.attachmentFilename).toBe('Mailer_Resume_v2.txt');
+
     await approveApplicationForSubmission(user.id, app.id, true);
 
     const sendMailMock = vi.fn().mockResolvedValue({ messageId: '<msg-123@example.com>' });
@@ -179,16 +192,16 @@ describe('Unit: Kerala IT Park Connectors, Fresher/Dev Filters & Email Applicati
     } as never);
 
     const sent = await sendApplicationEmail(user.id, app.id, {
-      to: draft.to,
-      subject: draft.subject,
-      body: draft.body,
+      to: refreshedDraft.to,
+      subject: refreshedDraft.subject,
+      body: refreshedDraft.body,
       attachment_type: 'uploaded_resume',
       user_confirmed: true,
     });
 
     expect(sendMailMock).toHaveBeenCalledTimes(1);
     expect(sent.application.status).toBe('Applied');
-    expect(sent.attachmentFilename).toBe('Mailer_Resume.txt');
+    expect(sent.attachmentFilename).toBe('Mailer_Resume_v2.txt');
     expect(sent.application.events?.some((e) => e.event_type === 'email_sent')).toBe(true);
 
     await fs.rm(tmpDir, { recursive: true, force: true });

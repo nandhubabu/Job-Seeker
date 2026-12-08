@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, FileText, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, Download, FileText, RefreshCw, Star, Trash2, Upload } from 'lucide-react';
 import { EmptyState, ErrorBanner, LoadingState, PageHeader } from '../components/Badges';
 import { extractErrorMessage, resumeApi } from '../services/api';
 import type { ParsedResumeData, ResumeDto } from '../types/api';
@@ -9,6 +9,7 @@ export function ResumeManagerPage() {
   const [selected, setSelected] = useState<ResumeDto | null>(null);
   const [editableJson, setEditableJson] = useState<ParsedResumeData | null>(null);
   const [versionLabel, setVersionLabel] = useState('');
+  const [setPrimaryOnUpload, setSetPrimaryOnUpload] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -46,7 +47,7 @@ export function ResumeManagerPage() {
     setMessage(null);
     setBusy(true);
     try {
-      const uploaded = await resumeApi.upload(file, versionLabel || undefined);
+      const uploaded = await resumeApi.upload(file, versionLabel || undefined, setPrimaryOnUpload);
       setVersionLabel('');
       setMessage(`Uploaded and analyzed '${uploaded.original_filename}'. Review extracted data below before approving.`);
       await load(uploaded.id);
@@ -55,6 +56,42 @@ export function ResumeManagerPage() {
     } finally {
       setBusy(false);
       e.target.value = '';
+    }
+  };
+
+  const handleReplaceSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !selected) return;
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const updated = await resumeApi.replace(selected.id, file, versionLabel || undefined);
+      setVersionLabel('');
+      setMessage(
+        `Updated resume file to '${updated.original_filename}'. Review the refreshed extraction and click Approve & Sync to Profile.`
+      );
+      await load(updated.id);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleSetPrimary = async (id: string) => {
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const updated = await resumeApi.setPrimary(id);
+      setMessage(`'${updated.original_filename}' is now your primary resume for job applications.`);
+      await load(updated.id);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -126,15 +163,27 @@ export function ResumeManagerPage() {
             type="text"
             value={versionLabel}
             onChange={(e) => setVersionLabel(e.target.value)}
-            placeholder="Version label (e.g., v2-backend)"
+            placeholder="Version label (e.g., v2-updated)"
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm sm:w-60"
           />
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">
             <Upload className="h-4 w-4" />
-            <span>{busy ? 'Processing...' : 'Upload Resume (PDF, DOCX, TXT)'}</span>
+            <span>{busy ? 'Processing...' : 'Upload New Resume (PDF, DOCX, TXT)'}</span>
             <input type="file" accept=".pdf,.docx,.txt" onChange={handleUpload} className="hidden" disabled={busy} />
           </label>
+          <label className="inline-flex items-center gap-2 text-xs text-slate-600 sm:ml-2">
+            <input
+              type="checkbox"
+              checked={setPrimaryOnUpload}
+              onChange={(e) => setSetPrimaryOnUpload(e.target.checked)}
+              className="rounded border-slate-300 text-indigo-600"
+            />
+            Set new upload as primary resume
+          </label>
         </div>
+        <p className="mt-2 text-xs text-slate-500">
+          Your uploaded PDF, DOCX, or TXT file is attached directly to job applications and HR emails. Upload a new version or replace an existing one whenever your resume changes.
+        </p>
       </div>
 
       {loading ? (
@@ -196,6 +245,37 @@ export function ResumeManagerPage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">
+                    <Upload className="h-3.5 w-3.5" />
+                    Upload Updated File
+                    <input
+                      type="file"
+                      accept=".pdf,.docx,.txt"
+                      onChange={handleReplaceSelected}
+                      className="hidden"
+                      disabled={busy}
+                    />
+                  </label>
+                  {!selected.is_primary && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleSetPrimary(selected.id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      <Star className="h-3.5 w-3.5 text-amber-500" />
+                      Set as Primary
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void resumeApi.download(selected.id, selected.original_filename)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download
+                  </button>
                   <button
                     type="button"
                     disabled={busy}

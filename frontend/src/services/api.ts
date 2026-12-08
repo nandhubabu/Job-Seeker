@@ -3,6 +3,7 @@ import type {
   AnalyticsOverview,
   ApplicationDto,
   ApplicationEmailDraft,
+  AIProviderStatus,
   CandidatePreferences,
   CandidateProfile,
   GeneratedDocumentDto,
@@ -61,11 +62,23 @@ export const authApi = {
 export const resumeApi = {
   list: () => api.get<{ items: ResumeDto[] }>('/resumes').then((r) => r.data.items),
   get: (id: string) => api.get<{ resume: ResumeDto }>(`/resumes/${id}`).then((r) => r.data.resume),
-  upload: (file: File, versionLabel?: string) => {
+  upload: (file: File, versionLabel?: string, setPrimary = true) => {
     const form = new FormData();
     form.append('file', file);
     if (versionLabel) form.append('version_label', versionLabel);
+    form.append('set_primary', String(setPrimary));
     return api.post<{ resume: ResumeDto }>('/resumes/upload', form).then((r) => r.data.resume);
+  },
+  replace: (id: string, file: File, versionLabel?: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    if (versionLabel) form.append('version_label', versionLabel);
+    return api.post<{ resume: ResumeDto }>(`/resumes/${id}/replace`, form).then((r) => r.data.resume);
+  },
+  setPrimary: (id: string) => api.post<{ resume: ResumeDto }>(`/resumes/${id}/set-primary`).then((r) => r.data.resume),
+  download: async (id: string, filename: string) => {
+    const res = await api.get(`/resumes/${id}/download`, { responseType: 'blob' });
+    triggerBlobDownload(res.data, filename);
   },
   analyze: (id: string) => api.post<{ resume: ResumeDto }>(`/resumes/${id}/analyze`).then((r) => r.data.resume),
   approveProfile: (id: string, extracted_json: ParsedResumeData, approve = true, set_primary = true) =>
@@ -123,13 +136,13 @@ export const applicationsApi = {
     api.post<{ application: ApplicationDto }>('/applications', payload).then((r) => r.data.application),
   update: (id: string, patch: Partial<ApplicationDto>) =>
     api.put<{ application: ApplicationDto }>(`/applications/${id}`, patch).then((r) => r.data.application),
-  prepare: (id: string, custom_questions?: string[]) =>
-    api.post(`/applications/${id}/prepare`, { custom_questions }).then((r) => r.data),
+  prepare: (id: string, custom_questions?: string[], resume_id?: string) =>
+    api.post(`/applications/${id}/prepare`, { custom_questions, resume_id }).then((r) => r.data),
   approve: (id: string, confirm_answers_reviewed = true) =>
     api.post<{ application: ApplicationDto }>(`/applications/${id}/approve`, { confirm_answers_reviewed }).then((r) => r.data.application),
   submit: (id: string, payload: { submission_mode: 'user_confirmed_external' | 'authorized_api'; user_confirmed: boolean; follow_up_days?: number; notes?: string }) =>
     api.post<{ application: ApplicationDto }>(`/applications/${id}/submit`, payload).then((r) => r.data.application),
-  buildEmailDraft: (id: string, payload?: { attachment_type?: 'uploaded_resume' | 'tailored_resume'; resume_id?: string }) =>
+  buildEmailDraft: (id: string, payload?: { attachment_type?: 'uploaded_resume'; resume_id?: string }) =>
     api.post<{ draft: ApplicationEmailDraft }>(`/applications/${id}/email-draft`, payload || {}).then((r) => r.data.draft),
   sendEmail: (
     id: string,
@@ -137,7 +150,7 @@ export const applicationsApi = {
       to: string;
       subject: string;
       body: string;
-      attachment_type?: 'uploaded_resume' | 'tailored_resume';
+      attachment_type?: 'uploaded_resume';
       resume_id?: string;
       user_confirmed: boolean;
       follow_up_days?: number;
@@ -157,13 +170,24 @@ export const settingsApi = {
     from_email?: string;
   }) => api.put<{ smtp: SmtpSettingsMasked }>('/settings/smtp', payload).then((r) => r.data.smtp),
   testSmtp: () => api.post<{ ok: boolean; message: string }>('/settings/smtp/test').then((r) => r.data),
+  getAiProviders: () => api.get<{ providers: AIProviderStatus[] }>('/settings/ai-providers').then((r) => r.data.providers),
+  saveAiProvider: (payload: { provider: string; api_key?: string; base_url?: string; is_enabled?: boolean }) =>
+    api.put<{ saved: boolean; provider: string; status: AIProviderStatus }>('/settings/ai-providers', payload).then((r) => r.data),
+  uploadAiProviderConfig: (file: File, provider?: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    if (provider) form.append('provider', provider);
+    return api
+      .post<{ savedProviders: string[]; providers: AIProviderStatus[] }>('/settings/ai-providers/upload', form)
+      .then((r) => r.data);
+  },
+  clearAiProvider: (provider: string) =>
+    api.delete<{ cleared: boolean; provider: string; providers: AIProviderStatus[] }>(`/settings/ai-providers/${provider}`).then((r) => r.data),
 };
 
 export const documentsApi = {
   list: (job_id?: string) =>
     api.get<{ items: GeneratedDocumentDto[] }>('/documents', { params: job_id ? { job_id } : undefined }).then((r) => r.data.items),
-  generateResume: (job_id: string, application_id?: string) =>
-    api.post<{ document: GeneratedDocumentDto }>('/documents/resume', { job_id, application_id }).then((r) => r.data.document),
   generateCoverLetter: (job_id: string, application_id?: string) =>
     api.post<{ document: GeneratedDocumentDto }>('/documents/cover-letter', { job_id, application_id }).then((r) => r.data.document),
   update: (id: string, patch: { title?: string; content?: string; is_approved?: boolean }) =>
@@ -214,9 +238,19 @@ export const sourcesApi = {
 
 export const aiApi = {
   models: () => api.get<{ items: ModelConfigDto[] }>('/ai/models').then((r) => r.data.items),
-  providersStatus: () => api.get('/ai/providers-status').then((r) => r.data.providers),
+  providersStatus: () => api.get<{ providers: AIProviderStatus[] }>('/ai/providers-status').then((r) => r.data.providers),
   saveProvider: (payload: { provider: string; api_key?: string; base_url?: string; is_enabled?: boolean }) =>
-    api.put('/ai/providers', payload).then((r) => r.data),
+    api.put<{ saved: boolean; provider: string; status: AIProviderStatus }>('/ai/providers', payload).then((r) => r.data),
+  uploadProviderConfig: (file: File, provider?: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    if (provider) form.append('provider', provider);
+    return api
+      .post<{ savedProviders: string[]; providers: AIProviderStatus[] }>('/ai/providers/upload', form)
+      .then((r) => r.data);
+  },
+  clearProvider: (provider: string) =>
+    api.delete<{ cleared: boolean; provider: string; providers: AIProviderStatus[] }>(`/ai/providers/${provider}`).then((r) => r.data),
   testProvider: (payload: { provider: string; model_name: string }) =>
     api.post<{ ok: boolean; latencyMs: number; message: string }>('/ai/test-provider', payload).then((r) => r.data),
   updateConfig: (payload: Partial<ModelConfigDto> & { task_name: string }) =>

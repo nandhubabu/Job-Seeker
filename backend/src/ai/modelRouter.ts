@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { getDb, parseBoolColumn, parseJsonColumn } from '../database/client';
 import { createLogger } from '../core/logger';
-import { decryptSecret } from '../core/security';
+import { getUserProviderCredentialsMap, redactProviderSecrets } from '../services/aiProviderService';
 import {
   type AIProviderName,
   type LLMCallInput,
@@ -16,7 +16,6 @@ export type AITaskName =
   | 'embeddings'
   | 'reranker'
   | 'match_explainer'
-  | 'resume_generator'
   | 'application_assistant';
 
 export interface ModelConfigRecord {
@@ -95,16 +94,6 @@ export const DEFAULT_TASK_CONFIGS: Array<{
     description: 'Produces clear explanations of score factors, matched evidence, and eligibility gaps.',
   },
   {
-    task_name: 'resume_generator',
-    provider: 'heuristic',
-    model_name: 'truthful-tailor-v1',
-    fallback_provider: 'heuristic',
-    fallback_model: 'truthful-tailor-v1',
-    temperature: 0.3,
-    max_tokens: 3072,
-    description: 'Generates role-specific resume drafts strictly grounded in verified candidate facts.',
-  },
-  {
     task_name: 'application_assistant',
     provider: 'heuristic',
     model_name: 'truthful-assistant-v1',
@@ -161,8 +150,8 @@ export async function ensureDefaultModelConfigs(userId: string): Promise<ModelCo
   }
 
   const rows = await db.query<Record<string, unknown>>(
-    `SELECT * FROM model_configurations WHERE user_id = $1 ORDER BY task_name ASC`,
-    [userId]
+    `SELECT * FROM model_configurations WHERE user_id = $1 AND task_name != $2 ORDER BY task_name ASC`,
+    [userId, 'resume_generator']
   );
   return rows.map(mapModelConfig);
 }
@@ -280,12 +269,7 @@ export async function runRoutedTask<T>(options: {
   }
 
   const registry = getProviderRegistry();
-  const db = getDb();
-  const savedCredsRows = await db.query<{ provider: string; encrypted_api_key: string; base_url: string; is_enabled: unknown }>(
-    `SELECT provider, encrypted_api_key, base_url, is_enabled FROM user_ai_providers WHERE user_id = $1`,
-    [options.userId]
-  ).catch(() => []);
-  const savedCreds = new Map(savedCredsRows.map((r) => [r.provider, r]));
+  const savedCreds = await getUserProviderCredentialsMap(options.userId);
 
   const attemptProviders: Array<{ provider: AIProviderName; modelName: string }> = [
     { provider: cfg.provider, modelName: cfg.model_name },
@@ -302,9 +286,9 @@ export async function runRoutedTask<T>(options: {
     if (target.provider === 'heuristic') break;
     const adapter = registry[target.provider];
     const credRow = savedCreds.get(target.provider);
-    const userApiKey = credRow?.encrypted_api_key ? decryptSecret(credRow.encrypted_api_key) : '';
-    const userBaseUrl = credRow?.base_url || '';
-    const hasUserCred = Boolean(credRow && parseBoolColumn(credRow.is_enabled) && (userApiKey || userBaseUrl));
+    const userApiKey = credRow?.apiKey || '';
+    const userBaseUrl = credRow?.baseUrl || '';
+    const hasUserCred = Boolean(credRow && credRow.isEnabled && (userApiKey || userBaseUrl));
 
     if (!adapter || (!adapter.isConfigured() && !hasUserCred)) {
       lastError = `Provider '${target.provider}' is not configured with credentials`;
@@ -354,7 +338,8 @@ export async function runRoutedTask<T>(options: {
           estimatedCostUsd: res.estimatedCostUsd,
         };
       } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
+        const rawErr = err instanceof Error ? err.message : String(err);
+        lastError = redactProviderSecrets(rawErr, credRow);
         log.warn('AI provider attempt failed', {
           taskName: options.taskName,
           provider: target.provider,

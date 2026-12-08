@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Clock, Download, Mail, Play, Save, Trash2 } from 'lucide-react';
+import { AiProviderCredentialsCard } from '../components/AiProviderCredentialsCard';
 import { ErrorBanner, PageHeader } from '../components/Badges';
 import { useAuth } from '../contexts/AuthContext';
 import { analyticsApi, authApi, extractErrorMessage, settingsApi } from '../services/api';
@@ -104,7 +105,7 @@ export function SettingsPage() {
     <div>
       <PageHeader
         title="Settings & Privacy"
-        subtitle="Configure direct SMTP email sending, background discovery schedules, personal data export, and account deletion."
+        subtitle="Upload write-only AI API URL & credentials, configure SMTP email sending, background schedules, and account privacy."
       />
 
       <ErrorBanner message={error} />
@@ -113,6 +114,17 @@ export function SettingsPage() {
           {message}
         </div>
       )}
+
+      <div className="mb-6">
+        <AiProviderCredentialsCard
+          showAllStatusCards={false}
+          onSuccess={(msg) => {
+            setError(null);
+            setMessage(msg);
+          }}
+          onError={(msg) => setError(msg || null)}
+        />
+      </div>
 
       <form onSubmit={handleSaveSmtp} className="mb-6 rounded-xl border border-slate-200 bg-white p-6">
         <h2 className="mb-2 flex items-center gap-2 text-base font-semibold text-slate-900">

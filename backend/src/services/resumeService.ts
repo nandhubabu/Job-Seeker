@@ -58,6 +58,7 @@ export async function createResumeRecord(input: {
   mimeType: string;
   fileSizeBytes: number;
   autoAnalyze?: boolean;
+  setPrimary?: boolean;
 }): Promise<ResumeDto> {
   const db = getDb();
   const existingCountRow = await db.queryOne<{ cnt: number }>(
@@ -65,23 +66,35 @@ export async function createResumeRecord(input: {
     [input.userId, false]
   );
   const isFirst = Number(existingCountRow?.cnt ?? 0) === 0;
+  const shouldBePrimary = isFirst || Boolean(input.setPrimary);
   const resumeId = uuidv4();
 
-  await db.execute(
-    `INSERT INTO resumes (id, user_id, version_label, original_filename, stored_path, mime_type, file_size_bytes, parse_status, is_primary)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-    [
-      resumeId,
-      input.userId,
-      input.versionLabel || `v${Number(existingCountRow?.cnt ?? 0) + 1}`,
-      input.originalFilename,
-      input.storedPath,
-      input.mimeType,
-      input.fileSizeBytes,
-      'pending',
-      isFirst,
-    ]
-  );
+  await db.transaction(async (tx) => {
+    if (shouldBePrimary && !isFirst) {
+      await tx.execute(`UPDATE resumes SET is_primary = $1 WHERE user_id = $2`, [false, input.userId]);
+    }
+    await tx.execute(
+      `INSERT INTO resumes (id, user_id, version_label, original_filename, stored_path, mime_type, file_size_bytes, parse_status, is_primary)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [
+        resumeId,
+        input.userId,
+        input.versionLabel || `v${Number(existingCountRow?.cnt ?? 0) + 1}`,
+        input.originalFilename,
+        input.storedPath,
+        input.mimeType,
+        input.fileSizeBytes,
+        'pending',
+        shouldBePrimary,
+      ]
+    );
+    if (shouldBePrimary) {
+      await tx.execute(
+        `UPDATE candidate_profiles SET active_resume_id = $1 WHERE user_id = $2`,
+        [resumeId, input.userId]
+      );
+    }
+  });
 
   await recordAuditLog({
     userId: input.userId,
@@ -252,6 +265,111 @@ export async function updateAndApproveResumeProfile(
   }
 
   return getResumeById(userId, resumeId);
+}
+
+export async function replaceResumeFile(
+  userId: string,
+  resumeId: string,
+  input: {
+    versionLabel?: string;
+    originalFilename: string;
+    storedPath: string;
+    mimeType: string;
+    fileSizeBytes: number;
+    autoAnalyze?: boolean;
+  }
+): Promise<ResumeDto> {
+  const db = getDb();
+  const existing = await db.queryOne<{ stored_path: string; version_label: string }>(
+    `SELECT stored_path, version_label FROM resumes WHERE id = $1 AND user_id = $2 AND is_deleted = $3`,
+    [resumeId, userId, false]
+  );
+  if (!existing) throw new NotFoundError('Resume', resumeId);
+
+  const nextLabel = input.versionLabel?.trim() || String(existing.version_label || 'updated');
+  await db.execute(
+    `UPDATE resumes
+     SET version_label=$1, original_filename=$2, stored_path=$3, mime_type=$4, file_size_bytes=$5,
+         parse_status=$6, is_approved=$7, updated_at=$8
+     WHERE id=$9 AND user_id=$10`,
+    [
+      nextLabel,
+      input.originalFilename,
+      input.storedPath,
+      input.mimeType,
+      input.fileSizeBytes,
+      'pending',
+      false,
+      new Date().toISOString(),
+      resumeId,
+      userId,
+    ]
+  );
+
+  if (existing.stored_path && String(existing.stored_path) !== input.storedPath) {
+    await fs.unlink(String(existing.stored_path)).catch(() => undefined);
+  }
+
+  await recordAuditLog({
+    userId,
+    action: 'resume.replace',
+    resourceType: 'resume',
+    resourceId: resumeId,
+    details: { filename: input.originalFilename, size: input.fileSizeBytes },
+  });
+
+  if (input.autoAnalyze !== false) {
+    return analyzeResumeById(userId, resumeId);
+  }
+  return getResumeById(userId, resumeId);
+}
+
+export async function setPrimaryResume(userId: string, resumeId: string): Promise<ResumeDto> {
+  const db = getDb();
+  await getResumeById(userId, resumeId);
+  const nowIso = new Date().toISOString();
+
+  await db.transaction(async (tx) => {
+    await tx.execute(`UPDATE resumes SET is_primary = $1 WHERE user_id = $2`, [false, userId]);
+    await tx.execute(`UPDATE resumes SET is_primary = $1, updated_at = $2 WHERE id = $3 AND user_id = $4`, [
+      true,
+      nowIso,
+      resumeId,
+      userId,
+    ]);
+    await tx.execute(`UPDATE candidate_profiles SET active_resume_id = $1 WHERE user_id = $2`, [resumeId, userId]);
+  });
+
+  await recordAuditLog({
+    userId,
+    action: 'resume.set_primary',
+    resourceType: 'resume',
+    resourceId: resumeId,
+  });
+
+  return getResumeById(userId, resumeId);
+}
+
+export async function getResumeDownloadInfo(
+  userId: string,
+  resumeId: string
+): Promise<{ filename: string; filePath: string; mimeType: string }> {
+  const db = getDb();
+  const row = await db.queryOne<{ original_filename: string; stored_path: string; mime_type: string }>(
+    `SELECT original_filename, stored_path, mime_type FROM resumes WHERE id = $1 AND user_id = $2 AND is_deleted = $3`,
+    [resumeId, userId, false]
+  );
+  if (!row || !row.stored_path) throw new NotFoundError('Resume file', resumeId);
+  try {
+    await fs.access(String(row.stored_path));
+  } catch {
+    throw new NotFoundError('Resume file on disk', resumeId);
+  }
+  return {
+    filename: String(row.original_filename),
+    filePath: String(row.stored_path),
+    mimeType: String(row.mime_type || 'application/octet-stream'),
+  };
 }
 
 export async function deleteResume(userId: string, resumeId: string): Promise<void> {

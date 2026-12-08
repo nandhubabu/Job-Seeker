@@ -1,11 +1,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../src/contexts/AuthContext';
 import { ApplicationTrackerPage } from '../src/pages/ApplicationTrackerPage';
 import { DashboardPage } from '../src/pages/DashboardPage';
 import { ExcelManagerPage } from '../src/pages/ExcelManagerPage';
 import { JobDiscoveryPage } from '../src/pages/JobDiscoveryPage';
 import { ResumeManagerPage } from '../src/pages/ResumeManagerPage';
+import { SettingsPage } from '../src/pages/SettingsPage';
 import * as apiModule from '../src/services/api';
 
 describe('Frontend Pages: Dashboard, Resume Manager, Job Discovery, Tracker & Excel Export', () => {
@@ -204,6 +206,37 @@ describe('Frontend Pages: Dashboard, Resume Manager, Job Discovery, Tracker & Ex
       match_score: 88,
       events: [],
     };
+    vi.spyOn(apiModule.resumeApi, 'list').mockResolvedValue([
+      {
+        id: 'res-1',
+        version_label: 'v1',
+        original_filename: 'Candidate_Resume.pdf',
+        mime_type: 'application/pdf',
+        file_size_bytes: 1024,
+        raw_text: 'TypeScript',
+        extracted_json: {} as never,
+        analysis_meta: {},
+        parse_status: 'completed',
+        is_primary: true,
+        is_approved: true,
+        created_at: new Date().toISOString(),
+      },
+    ]);
+    vi.spyOn(apiModule.applicationsApi, 'buildEmailDraft').mockResolvedValue({
+      applicationId: 'app-1',
+      jobId: 'job-1',
+      companyName: 'Synthetic Corp',
+      jobTitle: 'TypeScript Engineer',
+      to: 'hr@synthetic.example.com',
+      subject: 'Application for TypeScript Engineer',
+      body: 'Cover letter body',
+      attachmentFilename: 'Candidate_Resume.pdf',
+      attachmentResumeId: 'res-1',
+      attachmentType: 'uploaded_resume',
+      attachmentAvailable: true,
+      mailtoUrl: 'mailto:hr@synthetic.example.com',
+      gmailComposeUrl: 'https://mail.google.com',
+    });
     vi.spyOn(apiModule.applicationsApi, 'list').mockResolvedValue([sampleApp]);
     vi.spyOn(apiModule.applicationsApi, 'get').mockResolvedValue(sampleApp);
     const approveAppSpy = vi
@@ -217,6 +250,10 @@ describe('Frontend Pages: Dashboard, Resume Manager, Job Discovery, Tracker & Ex
     );
 
     await waitFor(() => expect(screen.getByText('Review & Approve')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('Draft HR Email'));
+    await waitFor(() => expect(screen.getByText('Upload Updated Resume')).toBeInTheDocument());
+    expect(screen.queryByText(/Tailored Role Resume/i)).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByText('Review & Approve'));
     await waitFor(() => expect(approveAppSpy).toHaveBeenCalledWith('app-1', true));
 
@@ -228,5 +265,68 @@ describe('Frontend Pages: Dashboard, Resume Manager, Job Discovery, Tracker & Ex
     );
     fireEvent.click(screen.getByText('Full 8-Sheet Tracker (.xlsx)'));
     await waitFor(() => expect(xlsxSpy).toHaveBeenCalled());
+  });
+
+  it('allows write-only AI API URL upload & update in SettingsPage without displaying saved values', async () => {
+    vi.spyOn(apiModule, 'getAuthToken').mockReturnValue(null);
+    vi.spyOn(apiModule.analyticsApi, 'schedulerStatus').mockResolvedValue({ active: true, isRunningCycle: false });
+    vi.spyOn(apiModule.settingsApi, 'getSmtp').mockResolvedValue({
+      configured: false,
+      smtp_host: 'smtp.gmail.com',
+      smtp_port: 465,
+      smtp_secure: true,
+      smtp_user: '',
+      masked_pass: '',
+      from_name: '',
+      from_email: '',
+    });
+    vi.spyOn(apiModule.settingsApi, 'getAiProviders').mockResolvedValue([
+      {
+        name: 'openai',
+        configured: true,
+        hasApiKey: true,
+        hasBaseUrl: true,
+        source: 'user',
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+    const saveAiSpy = vi.spyOn(apiModule.settingsApi, 'saveAiProvider').mockResolvedValue({
+      saved: true,
+      provider: 'openai',
+      status: {
+        name: 'openai',
+        configured: true,
+        hasApiKey: true,
+        hasBaseUrl: true,
+        source: 'user',
+        updatedAt: new Date().toISOString(),
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <SettingsPage />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(screen.getByText(/API URL \(Configured — Hidden\)/i)).toBeInTheDocument());
+    const urlInput = screen.getByPlaceholderText(/Saved & hidden — enter new URL to update/i) as HTMLInputElement;
+    expect(urlInput.type).toBe('password');
+    expect(urlInput.value).toBe('');
+
+    fireEvent.change(urlInput, { target: { value: 'https://new-private-api.example.com/v1' } });
+    fireEvent.click(screen.getByText(/Update \/ Overwrite API Settings/i));
+
+    await waitFor(() =>
+      expect(saveAiSpy).toHaveBeenCalledWith({
+        provider: 'openai',
+        base_url: 'https://new-private-api.example.com/v1',
+        api_key: undefined,
+        is_enabled: true,
+      })
+    );
+    await waitFor(() => expect(urlInput.value).toBe(''));
   });
 });

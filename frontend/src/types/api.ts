@@ -294,7 +294,7 @@ export interface GeneratedDocumentDto {
   id: string;
   job_id: string | null;
   application_id: string | null;
-  doc_type: 'resume' | 'cover_letter';
+  doc_type: 'cover_letter';
   version: number;
   title: string;
   content: string;
@@ -348,6 +348,16 @@ export interface SmtpSettingsMasked {
   from_email: string;
 }
 
+export interface AIProviderStatus {
+  name: string;
+  configured: boolean;
+  hasApiKey: boolean;
+  hasBaseUrl: boolean;
+  source: 'user' | 'env' | 'built_in' | 'none';
+  updatedAt: string | null;
+  note?: string;
+}
+
 export interface ApplicationEmailDraft {
   applicationId: string;
   jobId: string;
@@ -357,7 +367,8 @@ export interface ApplicationEmailDraft {
   subject: string;
   body: string;
   attachmentFilename: string;
-  attachmentType: 'uploaded_resume' | 'tailored_resume';
+  attachmentResumeId?: string | null;
+  attachmentType: 'uploaded_resume';
   attachmentAvailable: boolean;
   mailtoUrl: string;
   gmailComposeUrl: string;

@@ -6,7 +6,6 @@ import { NotFoundError } from '../../core/errors';
 import { asyncHandler, requireAuth, type AuthenticatedRequest } from '../../middleware/auth';
 import {
   createCoverLetterDocument,
-  createTailoredResumeDocument,
   getDocumentById,
   listDocuments,
   updateDocument,
@@ -28,15 +27,6 @@ const createDocSchema = z.object({
   job_id: z.string().min(1),
   application_id: z.string().nullable().optional(),
 });
-
-router.post(
-  '/resume',
-  asyncHandler<AuthenticatedRequest>(async (req, res) => {
-    const body = createDocSchema.parse(req.body);
-    const document = await createTailoredResumeDocument(req.userId, body.job_id, body.application_id);
-    res.status(201).json({ document });
-  })
-);
 
 router.post(
   '/cover-letter',

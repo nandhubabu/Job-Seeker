@@ -83,13 +83,19 @@ router.put(
 
 const prepareSchema = z.object({
   custom_questions: z.array(z.string()).optional(),
+  resume_id: z.string().optional(),
 });
 
 router.post(
   '/:id/prepare',
   asyncHandler<AuthenticatedRequest>(async (req, res) => {
     const body = prepareSchema.parse(req.body ?? {});
-    const result = await prepareApplicationPackage(req.userId, String(req.params.id), body.custom_questions);
+    const result = await prepareApplicationPackage(
+      req.userId,
+      String(req.params.id),
+      body.custom_questions,
+      body.resume_id
+    );
     res.json(result);
   })
 );
@@ -128,7 +134,7 @@ router.post(
 );
 
 const emailDraftSchema = z.object({
-  attachment_type: z.enum(['uploaded_resume', 'tailored_resume']).optional(),
+  attachment_type: z.enum(['uploaded_resume']).optional(),
   resume_id: z.string().optional(),
 });
 
@@ -148,7 +154,7 @@ const sendEmailSchema = z.object({
   to: z.string().email(),
   subject: z.string().min(1).max(300),
   body: z.string().min(10).max(20000),
-  attachment_type: z.enum(['uploaded_resume', 'tailored_resume']).optional(),
+  attachment_type: z.enum(['uploaded_resume']).optional(),
   resume_id: z.string().optional(),
   user_confirmed: z.boolean(),
   follow_up_days: z.number().int().min(1).max(60).optional(),

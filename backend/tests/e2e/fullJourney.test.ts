@@ -123,7 +123,7 @@ describe('E2E: Complete 14-Step Candidate Job Seeker & Controlled Application Jo
     expect(matchesRes.status).toBe(200);
     expect(matchesRes.body.items.length).toBe(1);
 
-    // 7. Create application & prepare tailored resume, cover letter, and Q&A
+    // 7. Create application & attach uploaded resume, cover letter, and Q&A (no DOCX tailored resume generated)
     const appCreateRes = await request(app)
       .post('/api/v1/applications')
       .set(authHeader)
@@ -136,9 +136,32 @@ describe('E2E: Complete 14-Step Candidate Job Seeker & Controlled Application Jo
       .set(authHeader)
       .send({ custom_questions: ['Why Acme Cloud?'] });
     expect(prepRes.status).toBe(200);
-    expect(prepRes.body.resumeDocument.doc_type).toBe('resume');
+    expect(prepRes.body.resumeDocument).toBeUndefined();
+    expect(prepRes.body.uploadedResume.id).toBe(resumeId);
+    expect(prepRes.body.application.resume_version_id).toBe(resumeId);
     expect(prepRes.body.coverLetterDocument.doc_type).toBe('cover_letter');
     expect(prepRes.body.answers.length).toBeGreaterThanOrEqual(5);
+
+    const disabledTailorRes = await request(app)
+      .post('/api/v1/documents/resume')
+      .set(authHeader)
+      .send({ job_id: jobId, application_id: applicationId });
+    expect(disabledTailorRes.status).toBe(404);
+
+    // 7b. Upload an updated resume and verify it can be downloaded and attached
+    const updatedUploadRes = await request(app)
+      .post('/api/v1/resumes/upload')
+      .set(authHeader)
+      .field('version_label', 'v2-updated')
+      .field('set_primary', 'true')
+      .attach('file', Buffer.from(syntheticResume + '\nUpdated v2', 'utf-8'), 'priya_updated_resume.txt');
+    expect(updatedUploadRes.status).toBe(201);
+    expect(updatedUploadRes.body.resume.is_primary).toBe(true);
+    const downloadUpdatedRes = await request(app)
+      .get(`/api/v1/resumes/${updatedUploadRes.body.resume.id}/download`)
+      .set(authHeader);
+    expect(downloadUpdatedRes.status).toBe(200);
+    expect(downloadUpdatedRes.text).toContain('Updated v2');
 
     // 8. Verify submission is BLOCKED before explicit approval!
     const blockedSubmitRes = await request(app)

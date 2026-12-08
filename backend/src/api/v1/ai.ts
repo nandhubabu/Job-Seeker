@@ -1,14 +1,29 @@
 import { Router } from 'express';
+import multer from 'multer';
 import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
 import { ensureDefaultModelConfigs, type AITaskName } from '../../ai/modelRouter';
 import { getProviderRegistry } from '../../ai/providers';
 import { getEnv } from '../../config/env';
-import { decryptSecret, encryptSecret, maskSecret } from '../../core/security';
-import { getDb, parseBoolColumn } from '../../database/client';
+import { ValidationError } from '../../core/errors';
+import { getDb, parseBoolColumn, parseJsonColumn } from '../../database/client';
 import { asyncHandler, requireAuth, type AuthenticatedRequest } from '../../middleware/auth';
+import {
+  clearUserAiProvider,
+  getProviderStatusesWriteOnly,
+  getUserProviderCredentials,
+  isConfigurableProvider,
+  redactProviderSecrets,
+  saveUserAiProvider,
+  uploadUserAiProviderConfig,
+  type ConfigurableAIProvider,
+} from '../../services/aiProviderService';
 
 const router = Router();
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: getEnv().maxUploadSizeBytes },
+});
 router.use(requireAuth);
 
 router.get(
@@ -22,46 +37,8 @@ router.get(
 router.get(
   '/providers-status',
   asyncHandler<AuthenticatedRequest>(async (req, res) => {
-    const env = getEnv();
-    const reg = getProviderRegistry();
-    const db = getDb();
-    const saved = await db.query<{ provider: string; encrypted_api_key: string; base_url: string; is_enabled: unknown }>(
-      `SELECT provider, encrypted_api_key, base_url, is_enabled FROM user_ai_providers WHERE user_id = $1`,
-      [req.userId]
-    );
-    const savedMap = new Map(saved.map((r) => [r.provider, r]));
-
-    const buildInfo = (
-      name: 'openai' | 'gemini' | 'anthropic' | 'ollama',
-      envConfigured: boolean,
-      defaultBaseUrl?: string
-    ) => {
-      const row = savedMap.get(name);
-      const userKey = row?.encrypted_api_key ? decryptSecret(row.encrypted_api_key) : '';
-      const userBaseUrl = row?.base_url || '';
-      const configured = envConfigured || Boolean(row && parseBoolColumn(row.is_enabled) && (userKey || userBaseUrl));
-      return {
-        name,
-        configured,
-        maskedKey: userKey ? maskSecret(userKey) : envConfigured ? 'Configured via .env' : '',
-        baseUrl: userBaseUrl || defaultBaseUrl || '',
-      };
-    };
-
-    res.json({
-      providers: [
-        {
-          name: 'heuristic',
-          configured: true,
-          maskedKey: 'Built-in',
-          note: 'Built-in deterministic local NLP & scoring engine (always available)',
-        },
-        buildInfo('openai', reg.openai.isConfigured(), env.OPENAI_BASE_URL),
-        buildInfo('gemini', reg.gemini.isConfigured()),
-        buildInfo('anthropic', reg.anthropic.isConfigured()),
-        buildInfo('ollama', reg.ollama.isConfigured(), env.OLLAMA_BASE_URL),
-      ],
-    });
+    const providers = await getProviderStatusesWriteOnly(req.userId);
+    res.json({ providers });
   })
 );
 
@@ -76,30 +53,36 @@ router.put(
   '/providers',
   asyncHandler<AuthenticatedRequest>(async (req, res) => {
     const body = providerSaveSchema.parse(req.body);
-    const db = getDb();
-    const existing = await db.queryOne<{ id: string; encrypted_api_key: string; base_url: string }>(
-      `SELECT id, encrypted_api_key, base_url FROM user_ai_providers WHERE user_id = $1 AND provider = $2`,
-      [req.userId, body.provider]
-    );
+    const status = await saveUserAiProvider(req.userId, body);
+    res.json({ saved: true, provider: body.provider, status });
+  })
+);
 
-    const encKey = body.api_key !== undefined ? encryptSecret(body.api_key.trim()) : existing?.encrypted_api_key ?? '';
-    const baseUrl = body.base_url !== undefined ? body.base_url.trim() : existing?.base_url ?? '';
-    const nowIso = new Date().toISOString();
-
-    if (existing) {
-      await db.execute(
-        `UPDATE user_ai_providers SET encrypted_api_key=$1, base_url=$2, is_enabled=$3, updated_at=$4 WHERE id=$5`,
-        [encKey, baseUrl, body.is_enabled ?? true, nowIso, existing.id]
-      );
-    } else {
-      await db.execute(
-        `INSERT INTO user_ai_providers (id, user_id, provider, encrypted_api_key, base_url, is_enabled)
-         VALUES ($1,$2,$3,$4,$5,$6)`,
-        [uuidv4(), req.userId, body.provider, encKey, baseUrl, body.is_enabled ?? true]
-      );
+router.post(
+  '/providers/upload',
+  upload.single('file'),
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    if (!req.file) {
+      throw new ValidationError('Config file is required (field name: "file").');
     }
+    const rawDefault = typeof req.body?.provider === 'string' ? req.body.provider.trim().toLowerCase() : 'openai';
+    const defaultProvider: ConfigurableAIProvider = isConfigurableProvider(rawDefault) ? rawDefault : 'openai';
+    const out = await uploadUserAiProviderConfig(req.userId, req.file.buffer, req.file.originalname, defaultProvider);
+    const providers = await getProviderStatusesWriteOnly(req.userId);
+    res.json({ ...out, providers });
+  })
+);
 
-    res.json({ saved: true, provider: body.provider });
+router.delete(
+  '/providers/:provider',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const raw = String(req.params.provider || '').toLowerCase();
+    if (!isConfigurableProvider(raw)) {
+      throw new ValidationError(`Unsupported provider '${raw}'.`);
+    }
+    await clearUserAiProvider(req.userId, raw);
+    const providers = await getProviderStatusesWriteOnly(req.userId);
+    res.json({ cleared: true, provider: raw, providers });
   })
 );
 
@@ -117,13 +100,9 @@ router.post(
       res.json({ ok: true, provider: 'heuristic', latencyMs: Date.now() - start, message: 'Built-in engine ready.' });
       return;
     }
-    const db = getDb();
-    const row = await db.queryOne<{ encrypted_api_key: string; base_url: string }>(
-      `SELECT encrypted_api_key, base_url FROM user_ai_providers WHERE user_id = $1 AND provider = $2`,
-      [req.userId, body.provider]
-    );
-    const apiKey = row?.encrypted_api_key ? decryptSecret(row.encrypted_api_key) : undefined;
-    const baseUrl = row?.base_url || undefined;
+    const creds = await getUserProviderCredentials(req.userId, body.provider);
+    const apiKey = creds?.apiKey || undefined;
+    const baseUrl = creds?.baseUrl || undefined;
     const reg = getProviderRegistry();
     const adapter = reg[body.provider];
     try {
@@ -145,11 +124,12 @@ router.post(
         message: 'Connected successfully.',
       });
     } catch (err) {
+      const rawErr = err instanceof Error ? err.message : String(err);
       res.status(400).json({
         ok: false,
         provider: body.provider,
         latencyMs: Date.now() - start,
-        message: err instanceof Error ? err.message : String(err),
+        message: redactProviderSecrets(rawErr, creds),
       });
     }
   })
@@ -162,7 +142,6 @@ const updateConfigSchema = z.object({
     'embeddings',
     'reranker',
     'match_explainer',
-    'resume_generator',
     'application_assistant',
   ]),
   provider: z.enum(['openai', 'gemini', 'anthropic', 'ollama', 'heuristic']),

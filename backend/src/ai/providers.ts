@@ -132,7 +132,9 @@ export class GeminiAdapter implements LLMProviderAdapter {
       throw new Error('GEMINI_API_KEY is not configured');
     }
     const model = input.modelName || 'gemini-2.0-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const rawBase = (input.baseUrl || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+    const versionBase = rawBase.endsWith('/v1beta') || rawBase.endsWith('/v1') ? rawBase : `${rawBase}/v1beta`;
+    const url = `${versionBase}/models/${encodeURIComponent(model)}:generateContent`;
 
     const res = await fetchWithTimeout(
       url,
@@ -192,9 +194,15 @@ export class AnthropicAdapter implements LLMProviderAdapter {
       throw new Error('ANTHROPIC_API_KEY is not configured');
     }
     const model = input.modelName || 'claude-3-5-haiku-latest';
+    const rawBase = (input.baseUrl || 'https://api.anthropic.com').replace(/\/+$/, '');
+    const messagesUrl = rawBase.endsWith('/messages')
+      ? rawBase
+      : rawBase.endsWith('/v1')
+        ? `${rawBase}/messages`
+        : `${rawBase}/v1/messages`;
 
     const res = await fetchWithTimeout(
-      'https://api.anthropic.com/v1/messages',
+      messagesUrl,
       {
         method: 'POST',
         headers: {

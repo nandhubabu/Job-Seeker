@@ -4,7 +4,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '.
 import { getDb, parseBoolColumn, parseJsonColumn } from '../database/client';
 import { buildCandidateMatchContext } from './candidateService';
 import { getJobById } from './discoveryService';
-import { createCoverLetterDocument, createTailoredResumeDocument } from './documentService';
+import { createCoverLetterDocument } from './documentService';
 import { matchJobForUser } from './matchingService';
 import { createNotification } from './notificationService';
 
@@ -268,12 +268,13 @@ export async function updateApplication(
 }
 
 /**
- * Level 1 Automation: Prepare tailored resume, cover letter, and screening answers.
+ * Level 1 Automation: Associate uploaded resume and prepare cover letter + screening answers.
  */
 export async function prepareApplicationPackage(
   userId: string,
   applicationId: string,
-  customQuestions: string[] = []
+  customQuestions: string[] = [],
+  resumeId?: string
 ) {
   const db = getDb();
   const app = await getApplicationById(userId, applicationId);
@@ -285,7 +286,21 @@ export async function prepareApplicationPackage(
   const candidate = await buildCandidateMatchContext(userId);
   const match = await matchJobForUser(userId, job.id);
 
-  const resumeDoc = await createTailoredResumeDocument(userId, job.id, applicationId);
+  // Select user-uploaded resume: explicit resumeId -> application's current uploaded resume -> primary/latest uploaded resume
+  const candidateResumeId = resumeId || app.resume_version_id;
+  let uploadedResume = candidateResumeId
+    ? await db.queryOne<{ id: string; original_filename: string; version_label: string; is_primary: unknown }>(
+        `SELECT id, original_filename, version_label, is_primary FROM resumes WHERE id = $1 AND user_id = $2 AND is_deleted = $3`,
+        [candidateResumeId, userId, false]
+      )
+    : null;
+  if (!uploadedResume) {
+    uploadedResume = await db.queryOne<{ id: string; original_filename: string; version_label: string; is_primary: unknown }>(
+      `SELECT id, original_filename, version_label, is_primary FROM resumes WHERE user_id = $1 AND is_deleted = $2 ORDER BY is_primary DESC, created_at DESC LIMIT 1`,
+      [userId, false]
+    );
+  }
+
   const coverDoc = await createCoverLetterDocument(userId, job.id, applicationId);
   const answers = generateApplicationQuestionAnswers(
     candidate,
@@ -314,23 +329,31 @@ export async function prepareApplicationPackage(
   const nowIso = new Date().toISOString();
   const nextStatus: ApplicationStatus =
     app.status === 'New' || app.status === 'Saved' || app.status === 'Review' ? 'Ready to Apply' : app.status;
+  const selectedResumeId = uploadedResume ? String(uploadedResume.id) : null;
 
   await db.execute(
     `UPDATE applications
      SET resume_version_id=$1, cover_letter_doc_id=$2, prepared_answers=$3, status=$4, review_approved=$5, updated_at=$6
      WHERE id=$7 AND user_id=$8`,
-    [resumeDoc.id, coverDoc.id, answers, nextStatus, false, nowIso, applicationId, userId]
+    [selectedResumeId, coverDoc.id, answers, nextStatus, false, nowIso, applicationId, userId]
   );
 
   await addApplicationEvent(applicationId, 'package_prepared', app.status, nextStatus, {
-    resumeDocId: resumeDoc.id,
+    uploadedResumeId: selectedResumeId,
     coverLetterDocId: coverDoc.id,
     answerCount: answers.length,
   });
 
   return {
     application: await getApplicationById(userId, applicationId),
-    resumeDocument: resumeDoc,
+    uploadedResume: uploadedResume
+      ? {
+          id: String(uploadedResume.id),
+          original_filename: String(uploadedResume.original_filename),
+          version_label: String(uploadedResume.version_label),
+          is_primary: parseBoolColumn(uploadedResume.is_primary),
+        }
+      : null,
     coverLetterDocument: coverDoc,
     answers,
   };
@@ -360,13 +383,6 @@ export async function approveApplicationForSubmission(
     [true, nowIso, app.status === 'Applied' ? 'Applied' : 'Ready to Apply', nowIso, applicationId, userId]
   );
 
-  if (app.resume_version_id) {
-    await db.execute(`UPDATE generated_documents SET is_approved=$1 WHERE id=$2 AND user_id=$3`, [
-      true,
-      app.resume_version_id,
-      userId,
-    ]);
-  }
   if (app.cover_letter_doc_id) {
     await db.execute(`UPDATE generated_documents SET is_approved=$1 WHERE id=$2 AND user_id=$3`, [
       true,

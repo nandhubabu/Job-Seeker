@@ -30,7 +30,8 @@ export interface ApplicationEmailDraft {
   subject: string;
   body: string;
   attachmentFilename: string;
-  attachmentType: 'uploaded_resume' | 'tailored_resume';
+  attachmentResumeId: string | null;
+  attachmentType: 'uploaded_resume';
   attachmentAvailable: boolean;
   mailtoUrl: string;
   gmailComposeUrl: string;
@@ -165,36 +166,32 @@ export async function testSmtpConnection(userId: string): Promise<{ ok: boolean;
 async function resolveResumeAttachment(
   userId: string,
   application: Awaited<ReturnType<typeof getApplicationById>>,
-  attachmentType: 'uploaded_resume' | 'tailored_resume',
   resumeId?: string
-): Promise<{ filename: string; filePath: string } | null> {
+): Promise<{ resumeId: string; filename: string; filePath: string } | null> {
   const db = getDb();
-  if (attachmentType === 'tailored_resume' && application.resume_version_id) {
-    const doc = await getDocumentById(userId, application.resume_version_id).catch(() => null);
-    if (doc?.file_path) {
-      try {
-        await fs.access(doc.file_path);
-        return { filename: `${doc.title.replace(/[^A-Za-z0-9._-]+/g, '_')}.docx`, filePath: doc.file_path };
-      } catch {
-        // fallback below
-      }
-    }
-  }
-
-  const resumeRow = resumeId
-    ? await db.queryOne<{ original_filename: string; stored_path: string }>(
-        `SELECT original_filename, stored_path FROM resumes WHERE id = $1 AND user_id = $2 AND is_deleted = $3`,
-        [resumeId, userId, false]
+  const preferredId = resumeId || application.resume_version_id;
+  let resumeRow = preferredId
+    ? await db.queryOne<{ id: string; original_filename: string; stored_path: string }>(
+        `SELECT id, original_filename, stored_path FROM resumes WHERE id = $1 AND user_id = $2 AND is_deleted = $3`,
+        [preferredId, userId, false]
       )
-    : await db.queryOne<{ original_filename: string; stored_path: string }>(
-        `SELECT original_filename, stored_path FROM resumes WHERE user_id = $1 AND is_deleted = $2 ORDER BY is_primary DESC, created_at DESC LIMIT 1`,
-        [userId, false]
-      );
+    : null;
+
+  if (!resumeRow) {
+    resumeRow = await db.queryOne<{ id: string; original_filename: string; stored_path: string }>(
+      `SELECT id, original_filename, stored_path FROM resumes WHERE user_id = $1 AND is_deleted = $2 ORDER BY is_primary DESC, created_at DESC LIMIT 1`,
+      [userId, false]
+    );
+  }
 
   if (resumeRow?.stored_path) {
     try {
       await fs.access(resumeRow.stored_path);
-      return { filename: resumeRow.original_filename, filePath: resumeRow.stored_path };
+      return {
+        resumeId: String(resumeRow.id),
+        filename: String(resumeRow.original_filename),
+        filePath: String(resumeRow.stored_path),
+      };
     } catch {
       return null;
     }
@@ -205,7 +202,7 @@ async function resolveResumeAttachment(
 export async function buildApplicationEmailDraft(
   userId: string,
   applicationId: string,
-  options: { attachmentType?: 'uploaded_resume' | 'tailored_resume'; resumeId?: string } = {}
+  options: { attachmentType?: 'uploaded_resume'; resumeId?: string } = {}
 ): Promise<ApplicationEmailDraft> {
   const app = await getApplicationById(userId, applicationId);
   const job = await getJobById(userId, app.job_id);
@@ -233,8 +230,7 @@ export async function buildApplicationEmailDraft(
   const body = contactLines.length ? `${coverLetterText}\n\n${contactLines.join(' | ')}` : coverLetterText;
   const subject = `Application for ${job.title} - ${profile.full_name || 'Candidate'}`;
   const to = job.contact_email || '';
-  const attachmentType = options.attachmentType ?? 'uploaded_resume';
-  const attachment = await resolveResumeAttachment(userId, app, attachmentType, options.resumeId);
+  const attachment = await resolveResumeAttachment(userId, app, options.resumeId);
 
   const mailtoUrl = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   const gmailComposeUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
@@ -248,7 +244,8 @@ export async function buildApplicationEmailDraft(
     subject,
     body,
     attachmentFilename: attachment?.filename || 'No resume file attached',
-    attachmentType,
+    attachmentResumeId: attachment?.resumeId ?? null,
+    attachmentType: 'uploaded_resume',
     attachmentAvailable: Boolean(attachment),
     mailtoUrl,
     gmailComposeUrl,
@@ -262,7 +259,7 @@ export async function sendApplicationEmail(
     to: string;
     subject: string;
     body: string;
-    attachment_type?: 'uploaded_resume' | 'tailored_resume';
+    attachment_type?: 'uploaded_resume';
     resume_id?: string;
     user_confirmed: boolean;
     follow_up_days?: number;
@@ -286,8 +283,7 @@ export async function sendApplicationEmail(
     throw new ForbiddenError('Email blocked: explicit user confirmation is required before sending.');
   }
 
-  const attachmentType = input.attachment_type ?? 'uploaded_resume';
-  const attachment = await resolveResumeAttachment(userId, app, attachmentType, input.resume_id);
+  const attachment = await resolveResumeAttachment(userId, app, input.resume_id);
   if (!attachment) {
     throw new ValidationError('No resume file found on disk to attach. Upload a resume in Resume Manager first.');
   }

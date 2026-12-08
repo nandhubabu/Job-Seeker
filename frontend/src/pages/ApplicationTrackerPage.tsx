@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, ExternalLink, Mail, Send, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Mail, Send, ShieldCheck, Upload } from 'lucide-react';
 import { EmptyState, ErrorBanner, LoadingState, MatchScoreBadge, PageHeader, StatusBadge } from '../components/Badges';
-import { applicationsApi, extractErrorMessage } from '../services/api';
-import type { ApplicationDto, ApplicationEmailDraft } from '../types/api';
+import { applicationsApi, extractErrorMessage, resumeApi } from '../services/api';
+import type { ApplicationDto, ApplicationEmailDraft, ResumeDto } from '../types/api';
 
 const STATUS_OPTIONS = [
   'New',
@@ -21,8 +21,9 @@ const STATUS_OPTIONS = [
 export function ApplicationTrackerPage() {
   const [apps, setApps] = useState<ApplicationDto[]>([]);
   const [selected, setSelected] = useState<ApplicationDto | null>(null);
+  const [resumes, setResumes] = useState<ResumeDto[]>([]);
+  const [selectedResumeId, setSelectedResumeId] = useState<string>('');
   const [emailDraft, setEmailDraft] = useState<ApplicationEmailDraft | null>(null);
-  const [attachmentType, setAttachmentType] = useState<'uploaded_resume' | 'tailored_resume'>('uploaded_resume');
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -32,13 +33,26 @@ export function ApplicationTrackerPage() {
   const load = async (keepId?: string) => {
     setLoading(true);
     try {
-      const list = await applicationsApi.list(statusFilter || undefined);
+      const [list, resumeList] = await Promise.all([
+        applicationsApi.list(statusFilter || undefined),
+        resumeApi.list(),
+      ]);
       setApps(list);
+      setResumes(resumeList);
       const targetId = keepId || selected?.id || list[0]?.id;
       if (targetId && list.some((a) => a.id === targetId)) {
-        setSelected(await applicationsApi.get(targetId));
+        const fullApp = await applicationsApi.get(targetId);
+        setSelected(fullApp);
+        const preferredResume =
+          (fullApp.resume_version_id && resumeList.some((r) => r.id === fullApp.resume_version_id)
+            ? fullApp.resume_version_id
+            : resumeList.find((r) => r.is_primary)?.id) ||
+          resumeList[0]?.id ||
+          '';
+        setSelectedResumeId(preferredResume);
       } else {
         setSelected(null);
+        setSelectedResumeId(resumeList.find((r) => r.is_primary)?.id || resumeList[0]?.id || '');
       }
       setEmailDraft(null);
     } catch (err) {
@@ -93,18 +107,53 @@ export function ApplicationTrackerPage() {
     }
   };
 
-  const handleBuildEmailDraft = async (nextAttachmentType?: 'uploaded_resume' | 'tailored_resume') => {
+  const handleBuildEmailDraft = async (overrideResumeId?: string) => {
     if (!selected) return;
     setBusy(true);
     setError(null);
     try {
-      const typeToUse = nextAttachmentType ?? attachmentType;
-      const draft = await applicationsApi.buildEmailDraft(selected.id, { attachment_type: typeToUse });
+      const resumeIdToUse = overrideResumeId ?? (selectedResumeId || undefined);
+      const draft = await applicationsApi.buildEmailDraft(selected.id, {
+        attachment_type: 'uploaded_resume',
+        resume_id: resumeIdToUse,
+      });
       setEmailDraft(draft);
+      if (draft.attachmentResumeId) {
+        setSelectedResumeId(draft.attachmentResumeId);
+      }
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleUploadUpdatedResume = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !selected) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const uploaded = await resumeApi.upload(file, undefined, true);
+      const [resumeList, updatedApp] = await Promise.all([
+        resumeApi.list(),
+        applicationsApi.update(selected.id, { resume_version_id: uploaded.id }),
+      ]);
+      setResumes(resumeList);
+      setSelected(updatedApp);
+      setSelectedResumeId(uploaded.id);
+      const draft = await applicationsApi.buildEmailDraft(selected.id, {
+        attachment_type: 'uploaded_resume',
+        resume_id: uploaded.id,
+      });
+      setEmailDraft(draft);
+      setMessage(`Uploaded updated resume '${uploaded.original_filename}' and attached it to the email draft.`);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+      e.target.value = '';
     }
   };
 
@@ -127,7 +176,8 @@ export function ApplicationTrackerPage() {
         to: emailDraft.to,
         subject: emailDraft.subject,
         body: emailDraft.body,
-        attachment_type: attachmentType,
+        attachment_type: 'uploaded_resume',
+        resume_id: selectedResumeId || emailDraft.attachmentResumeId || undefined,
         user_confirmed: true,
         follow_up_days: 7,
       });
@@ -307,19 +357,42 @@ export function ApplicationTrackerPage() {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-600">Resume Attachment</label>
-                      <select
-                        value={attachmentType}
-                        onChange={(e) => {
-                          const next = e.target.value as 'uploaded_resume' | 'tailored_resume';
-                          setAttachmentType(next);
-                          void handleBuildEmailDraft(next);
-                        }}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
-                      >
-                        <option value="uploaded_resume">Original Uploaded Resume (PDF/DOCX)</option>
-                        <option value="tailored_resume">Tailored Role Resume (DOCX)</option>
-                      </select>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">Uploaded Resume Attachment</label>
+                      <div className="flex flex-col gap-1.5">
+                        {resumes.length > 0 ? (
+                          <select
+                            value={selectedResumeId}
+                            disabled={busy}
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              setSelectedResumeId(nextId);
+                              void handleBuildEmailDraft(nextId);
+                            }}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                          >
+                            {resumes.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.original_filename} ({r.version_label}){r.is_primary ? ' [Primary]' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
+                            No uploaded resume found.
+                          </div>
+                        )}
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 self-start rounded-md border border-indigo-300 bg-white px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50">
+                          <Upload className="h-3 w-3" />
+                          Upload Updated Resume
+                          <input
+                            type="file"
+                            accept=".pdf,.docx,.txt"
+                            onChange={handleUploadUpdatedResume}
+                            className="hidden"
+                            disabled={busy}
+                          />
+                        </label>
+                      </div>
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-slate-600">Subject</label>
