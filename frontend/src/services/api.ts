@@ -220,7 +220,16 @@ export const sourcesApi = {
   seedDefaults: () => api.post<{ items: JobSourceDto[] }>('/sources/seed-defaults').then((r) => r.data.items),
   watchlist: () =>
     api
-      .get<{ items: Array<{ id: string; name: string; region: string; connector_type: string; careers_url: string }> }>('/sources/watchlist')
+      .get<{
+        items: Array<{
+          id: string;
+          name: string;
+          region: string;
+          state_hub?: string;
+          connector_type: string;
+          careers_url: string;
+        }>;
+      }>('/sources/watchlist')
       .then((r) => r.data.items),
   syncWatchlist: (entry_level_only = true, dev_only = true) =>
     api

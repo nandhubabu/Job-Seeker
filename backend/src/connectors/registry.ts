@@ -11,8 +11,10 @@ import { JobicyConnector } from './jobicy';
 import { LeverConnector } from './lever';
 import { RemoteOKConnector } from './remoteok';
 import { RemotiveConnector } from './remotive';
+import { SmartRecruitersConnector } from './smartrecruiters';
 import { TechnoparkConnector } from './technopark';
 import { UrlImporterConnector } from './urlImporter';
+import { WeWorkRemotelyConnector } from './weworkremotely';
 import { WorkableConnector } from './workable';
 
 const CONNECTORS: Record<string, JobConnector> = {
@@ -20,9 +22,11 @@ const CONNECTORS: Record<string, JobConnector> = {
   lever: new LeverConnector(),
   ashby: new AshbyConnector(),
   workable: new WorkableConnector(),
+  smartrecruiters: new SmartRecruitersConnector(),
   adzuna: new AdzunaConnector(),
   remotive: new RemotiveConnector(),
   remoteok: new RemoteOKConnector(),
+  weworkremotely: new WeWorkRemotelyConnector(),
   arbeitnow: new ArbeitnowConnector(),
   himalayas: new HimalayasConnector(),
   jobicy: new JobicyConnector(),
@@ -72,6 +76,12 @@ export function listSupportedConnectorTypes(): Array<{
       configFields: ['accountSlug', 'companyName'],
     },
     {
+      type: 'smartrecruiters',
+      name: 'SmartRecruiters Company Postings API',
+      requiresCredentials: false,
+      configFields: ['companyIdentifier', 'companyName'],
+    },
+    {
       type: 'adzuna',
       name: 'Adzuna Jobs API',
       requiresCredentials: true,
@@ -88,6 +98,12 @@ export function listSupportedConnectorTypes(): Array<{
       name: 'RemoteOK Startup & Tech Jobs API',
       requiresCredentials: false,
       configFields: ['limit'],
+    },
+    {
+      type: 'weworkremotely',
+      name: 'We Work Remotely Programming RSS',
+      requiresCredentials: false,
+      configFields: ['feedUrl', 'limit'],
     },
     {
       type: 'arbeitnow',

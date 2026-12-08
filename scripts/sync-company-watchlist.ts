@@ -6,7 +6,11 @@
  * Run from `backend/`: `npm run sync:companies`
  */
 import { getDb } from '../backend/src/database/client';
-import { cleanupExistingHtmlDescriptions, syncCompanyWatchlist } from '../backend/src/services/discoveryService';
+import {
+  cleanupExistingHtmlDescriptions,
+  pruneNonRemoteOutsideIndiaJobs,
+  syncCompanyWatchlist,
+} from '../backend/src/services/discoveryService';
 import { recalculateAllMatches } from '../backend/src/services/matchingService';
 
 async function main() {
@@ -14,6 +18,8 @@ async function main() {
   await db.migrate();
   const cleaned = await cleanupExistingHtmlDescriptions();
   console.log(`Cleaned ${cleaned} existing HTML job descriptions.`);
+  const pruned = await pruneNonRemoteOutsideIndiaJobs();
+  console.log(`Removed ${pruned} non-remote outside-India jobs.`);
 
   const users = await db.query<{ id: string; email: string }>(
     `SELECT id, email FROM users WHERE is_active = $1 AND is_deleted = $2 AND email != $3`,

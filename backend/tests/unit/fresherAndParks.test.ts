@@ -6,12 +6,19 @@ import { HimalayasConnector } from '../../src/connectors/himalayas';
 import { InfoparkConnector } from '../../src/connectors/infopark';
 import { JobicyConnector } from '../../src/connectors/jobicy';
 import { RemoteOKConnector } from '../../src/connectors/remoteok';
+import { SmartRecruitersConnector } from '../../src/connectors/smartrecruiters';
 import { TechnoparkConnector } from '../../src/connectors/technopark';
+import { WeWorkRemotelyConnector } from '../../src/connectors/weworkremotely';
 import { WorkableConnector } from '../../src/connectors/workable';
 import { createDatabaseClient, setDbForTesting } from '../../src/database/client';
 import { approveApplicationForSubmission, createApplication } from '../../src/services/applicationService';
 import { registerUser } from '../../src/services/authService';
-import { ingestNormalizedJob, isFresherJob, isSoftwareDeveloperJob } from '../../src/services/discoveryService';
+import {
+  ingestNormalizedJob,
+  isEligibleGeographyAndRemote,
+  isFresherJob,
+  isSoftwareDeveloperJob,
+} from '../../src/services/discoveryService';
 import { buildApplicationEmailDraft, saveSmtpSettings, sendApplicationEmail } from '../../src/services/emailService';
 import { createResumeRecord, replaceResumeFile } from '../../src/services/resumeService';
 import fs from 'node:fs/promises';
@@ -244,14 +251,49 @@ describe('Unit: Kerala IT Park Connectors, Fresher/Dev Filters & Email Applicati
     expect(jobicy.workMode).toBe('remote');
     expect(jobicy.sourceName).toBe('jobicy');
 
-    expect(COMPANY_CAREER_WATCHLIST.length).toBeGreaterThanOrEqual(45);
+    expect(COMPANY_CAREER_WATCHLIST.length).toBeGreaterThanOrEqual(60);
     expect(COMPANY_CAREER_WATCHLIST.some((c) => c.region === 'Small Startup')).toBe(true);
+    expect(COMPANY_CAREER_WATCHLIST.some((c) => c.region === 'India Tech Parks')).toBe(true);
     expect(COMPANY_CAREER_WATCHLIST.some((c) => c.region === 'India Startup')).toBe(true);
     expect(COMPANY_CAREER_WATCHLIST.some((c) => c.region === 'Global Remote')).toBe(true);
     expect(COMPANY_CAREER_WATCHLIST.some((c) => c.region === 'Kerala IT Park')).toBe(true);
     expect(COMPANY_CAREER_WATCHLIST.some((c) => c.connector_type === 'workable')).toBe(true);
     expect(COMPANY_CAREER_WATCHLIST.some((c) => c.connector_type === 'cyberpark')).toBe(true);
     expect(COMPANY_CAREER_WATCHLIST.some((c) => c.connector_type === 'remoteok')).toBe(true);
+    expect(COMPANY_CAREER_WATCHLIST.some((c) => c.connector_type === 'smartrecruiters')).toBe(true);
+    expect(COMPANY_CAREER_WATCHLIST.some((c) => c.connector_type === 'weworkremotely')).toBe(true);
+
+    const sr = new SmartRecruitersConnector().normalize(
+      {
+        id: 'sr-1',
+        name: 'Junior Backend Developer',
+        location: { city: 'Chennai', region: 'TN', country: 'in', remote: false, hybrid: true, fullLocation: 'Chennai, TN, India' },
+      },
+      'Sutherland',
+      'Sutherland'
+    );
+    expect(sr.country).toBe('IN');
+    expect(sr.workMode).toBe('hybrid');
+
+    const wwr = new WeWorkRemotelyConnector().normalize({
+      guid: 'wwr-1',
+      rawTitle: 'RemoteCorp: Junior Node.js Engineer',
+      region: 'Anywhere',
+      link: 'https://weworkremotely.com/remote-jobs/1',
+      description: '<p>TypeScript backend</p>',
+    });
+    expect(wwr.companyName).toBe('RemoteCorp');
+    expect(wwr.title).toBe('Junior Node.js Engineer');
+    expect(wwr.workMode).toBe('remote');
+
+    // Out-of-India jobs allowed ONLY if fully remote and not locked to a foreign country
+    expect(isEligibleGeographyAndRemote({ location: 'Pune, Maharashtra, India', workMode: 'onsite' })).toBe(true);
+    expect(isEligibleGeographyAndRemote({ location: 'Chennai, India', country: 'IN', workMode: 'hybrid' })).toBe(true);
+    expect(isEligibleGeographyAndRemote({ location: 'San Francisco, CA', country: 'US', workMode: 'onsite' })).toBe(false);
+    expect(isEligibleGeographyAndRemote({ location: 'London, UK', country: 'GB', workMode: 'hybrid' })).toBe(false);
+    expect(isEligibleGeographyAndRemote({ location: 'US Only', country: 'US', workMode: 'remote' })).toBe(false);
+    expect(isEligibleGeographyAndRemote({ location: 'Remote (Worldwide)', workMode: 'remote' })).toBe(true);
+    expect(isEligibleGeographyAndRemote({ location: 'Anywhere', workMode: 'remote' })).toBe(true);
 
     const workable = new WorkableConnector().normalize(
       {

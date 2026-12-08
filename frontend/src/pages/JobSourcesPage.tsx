@@ -7,7 +7,7 @@ import type { JobSourceDto } from '../types/api';
 export function JobSourcesPage() {
   const [sources, setSources] = useState<JobSourceDto[]>([]);
   const [watchlist, setWatchlist] = useState<
-    Array<{ id: string; name: string; region: string; connector_type: string; careers_url: string }>
+    Array<{ id: string; name: string; region: string; state_hub?: string; connector_type: string; careers_url: string }>
   >([]);
   const [name, setName] = useState('');
   const [connectorType, setConnectorType] = useState('remotive');
@@ -47,6 +47,7 @@ export function JobSourcesPage() {
       if (connectorType === 'lever') config.companySlug = boardSlug;
       if (connectorType === 'ashby') config.boardName = boardSlug;
       if (connectorType === 'workable') config.accountSlug = boardSlug;
+      if (connectorType === 'smartrecruiters') config.companyIdentifier = boardSlug;
 
       await sourcesApi.create({
         name,
@@ -160,6 +161,8 @@ export function JobSourcesPage() {
           <option value="infopark">Infopark Kochi / Kerala (Free)</option>
           <option value="technopark">Technopark Trivandrum (Free)</option>
           <option value="cyberpark">UL CyberPark Kozhikode (Free)</option>
+          <option value="smartrecruiters">SmartRecruiters Company API</option>
+          <option value="weworkremotely">We Work Remotely RSS (Free)</option>
           <option value="remoteok">RemoteOK Startup &amp; Tech API (Free)</option>
           <option value="himalayas">Himalayas Global Remote API (Free)</option>
           <option value="jobicy">Jobicy Global Remote Dev API (Free)</option>
@@ -175,13 +178,13 @@ export function JobSourcesPage() {
           value={boardSlug}
           onChange={(e) => setBoardSlug(e.target.value)}
           placeholder={
-            ['remotive', 'remoteok', 'arbeitnow', 'infopark', 'technopark', 'cyberpark', 'himalayas', 'jobicy'].includes(connectorType)
+            ['remotive', 'remoteok', 'weworkremotely', 'arbeitnow', 'infopark', 'technopark', 'cyberpark', 'himalayas', 'jobicy'].includes(connectorType)
               ? 'Optional search / category'
               : connectorType === 'adzuna'
                 ? 'Country (e.g., in)'
-                : 'Board token / slug'
+                : 'Board token / slug / company ID'
           }
-          required={!['adzuna', 'remotive', 'remoteok', 'arbeitnow', 'infopark', 'technopark', 'cyberpark', 'himalayas', 'jobicy'].includes(connectorType)}
+          required={!['adzuna', 'remotive', 'remoteok', 'weworkremotely', 'arbeitnow', 'infopark', 'technopark', 'cyberpark', 'himalayas', 'jobicy'].includes(connectorType)}
           className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
         />
         <select value={schedule} onChange={(e) => setSchedule(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
@@ -258,7 +261,7 @@ export function JobSourcesPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5 text-xs">
-              {['', 'Small Startup', 'India Startup', 'Kerala IT Park', 'Global Remote'].map((reg) => (
+              {['', 'India Tech Parks', 'Kerala IT Park', 'Small Startup', 'India Startup', 'Global Remote'].map((reg) => (
                 <button
                   key={reg || 'all'}
                   type="button"
@@ -287,9 +290,11 @@ export function JobSourcesPage() {
                 >
                   <div>
                     <div className="font-semibold text-slate-900">{w.name}</div>
-                    <div className="text-[11px] text-slate-500">{w.connector_type}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {w.connector_type}{w.state_hub ? ` • ${w.state_hub}` : ''}
+                    </div>
                   </div>
-                  <span className="rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+                  <span className="shrink-0 rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
                     {w.region}
                   </span>
                 </a>

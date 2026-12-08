@@ -437,6 +437,99 @@ export function isSoftwareDeveloperJob(job: {
   return false;
 }
 
+const INDIA_GEO_REGEX =
+  /\b(india|bengaluru|bangalore|kochi|cochin|trivandrum|thiruvananthapuram|kozhikode|calicut|thrissur|kerala|chennai|coimbatore|madurai|tamil\s*nadu|hyderabad|secunderabad|telangana|visakhapatnam|vizag|vijayawada|andhra\s*pradesh|pune|mumbai|navi\s*mumbai|thane|nagpur|maharashtra|gurgaon|gurugram|faridabad|haryana|noida|greater\s*noida|lucknow|uttar\s*pradesh|new\s*delhi|delhi|ncr|ahmedabad|gandhinagar|surat|vadodara|gift\s*city|gujarat|kolkata|salt\s*lake|west\s*bengal|bhubaneswar|odisha|chandigarh|mohali|punjab|jaipur|rajasthan|indore|bhopal|madhya\s*pradesh|goa|technopark|infopark|cyberpark|hitec\s*city|hinjawadi|hinjewadi|magarpatta|tidel|elcot|electronic\s*city|whitefield|koramangala|hsr\s*layout|indiranagar|marathahalli|seepz)\b/i;
+
+const FOREIGN_GEO_RESTRICTED_REGEX =
+  /\b(us\s*only|usa\s*only|u\.s\.\s*only|uk\s*only|canada\s*only|eu\s*only|europe\s*only|emea\s*only|latam\s*only|north\s*america\s*only|americas\s*only|apac\s*only|united\s*states|united\s*kingdom|usa|u\.s\.a\.|germany|france|netherlands|canada|australia|singapore|japan|brazil|spain|poland|ireland|sweden|switzerland)\b/i;
+
+const GLOBAL_REMOTE_ALLOW_REGEX = /\b(worldwide|anywhere|global|everywhere|international)\b/i;
+
+export function isIndiaJobLocation(job: {
+  location?: string;
+  country?: string;
+  title?: string;
+}): boolean {
+  const c = String(job.country || '').trim().toUpperCase();
+  if (c === 'IN' || c === 'INDIA') return true;
+  const text = `${job.location || ''} ${job.title || ''}`;
+  return INDIA_GEO_REGEX.test(text);
+}
+
+/**
+ * Policy: Accept all India-based vacancies (onsite/hybrid/remote).
+ * Outside India: accept ONLY if the position is fully remote and not locked to a foreign-only region.
+ */
+export function isEligibleGeographyAndRemote(job: {
+  location?: string;
+  country?: string;
+  workMode?: string;
+  work_mode?: string;
+  title?: string;
+  description?: string;
+}): boolean {
+  if (isIndiaJobLocation(job)) {
+    return true;
+  }
+
+  const mode = String(job.workMode ?? job.work_mode ?? '').toLowerCase();
+  if (mode !== 'remote') {
+    return false;
+  }
+
+  const headerText = `${job.location || ''} ${job.title || ''}`;
+  if (/\b(hybrid|on[- ]site|onsite|in[- ]office)\b/i.test(headerText)) {
+    return false;
+  }
+
+  const allowsGlobal = GLOBAL_REMOTE_ALLOW_REGEX.test(`${headerText} ${job.description || ''}`);
+  const countryCode = String(job.country || '').trim().toUpperCase();
+  if (countryCode && countryCode !== 'IN' && countryCode !== 'INDIA' && !allowsGlobal) {
+    return false;
+  }
+
+  if (FOREIGN_GEO_RESTRICTED_REGEX.test(headerText) && !allowsGlobal) {
+    return false;
+  }
+
+  return true;
+}
+
+export async function pruneNonRemoteOutsideIndiaJobs(userId?: string): Promise<number> {
+  const db = getDb();
+  const rows = userId
+    ? await db.query<Record<string, unknown>>(
+        `SELECT id, title, description, location, country, work_mode FROM jobs WHERE user_id = $1 AND is_deleted = $2 AND is_synthetic = $3`,
+        [userId, false, false]
+      )
+    : await db.query<Record<string, unknown>>(
+        `SELECT id, title, description, location, country, work_mode FROM jobs WHERE is_deleted = $1 AND is_synthetic = $2`,
+        [false, false]
+      );
+
+  let pruned = 0;
+  const nowIso = new Date().toISOString();
+  for (const r of rows) {
+    const ok = isEligibleGeographyAndRemote({
+      title: String(r.title || ''),
+      description: String(r.description || ''),
+      location: String(r.location || ''),
+      country: String(r.country || ''),
+      work_mode: String(r.work_mode || ''),
+    });
+    if (!ok) {
+      await db.execute(`UPDATE jobs SET is_deleted = $1, deleted_at = $2, updated_at = $3 WHERE id = $4`, [
+        true,
+        nowIso,
+        nowIso,
+        String(r.id),
+      ]);
+      pruned++;
+    }
+  }
+  return pruned;
+}
+
 export async function listJobs(
   userId: string,
   filters: {
@@ -859,7 +952,7 @@ export async function syncCompanyWatchlist(
       }
 
       const connector = getConnector(company.connector_type);
-      const companyLimit = Number(company.config.limit) || 35;
+      const companyLimit = Math.min(100, Number(company.config.limit) || 40);
       const items = await connector.discoverJobs({ limit: companyLimit }, company.config);
       totalFetched += items.length;
       let companyCreated = 0;
@@ -867,6 +960,9 @@ export async function syncCompanyWatchlist(
       for (const item of items) {
         const cleanDesc = stripHtml(item.description);
         const normalizedItem = { ...item, description: cleanDesc };
+        if (!isEligibleGeographyAndRemote(normalizedItem)) {
+          continue;
+        }
         const parsed = await parseJobDescription(userId, normalizedItem.title, cleanDesc, normalizedItem.location);
 
         if (options.entryLevelOnly) {
@@ -991,6 +1087,9 @@ export async function syncJobSource(
     fetched = items.length;
 
     for (const item of items) {
+      if (!isEligibleGeographyAndRemote(item)) {
+        continue;
+      }
       const res = await ingestNormalizedJob(userId, item, sourceId);
       if (res.action === 'created') created++;
       else if (res.action === 'updated') updated++;
