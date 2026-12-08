@@ -8,6 +8,7 @@ import documentsRouter from './documents';
 import exportsRouter from './exports';
 import jobsRouter from './jobs';
 import matchesRouter from './matches';
+import resumeStudioRouter from './resumeStudio';
 import resumesRouter from './resumes';
 import settingsRouter from './settings';
 import sourcesRouter from './sources';
@@ -16,6 +17,7 @@ const v1Router = Router();
 
 v1Router.use('/auth', authRouter);
 v1Router.use('/resumes', resumesRouter);
+v1Router.use('/resume-studio', resumeStudioRouter);
 v1Router.use('/candidate', candidateRouter);
 v1Router.use('/jobs', jobsRouter);
 v1Router.use('/matches', matchesRouter);

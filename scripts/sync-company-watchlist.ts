@@ -8,6 +8,7 @@
 import { getDb } from '../backend/src/database/client';
 import {
   cleanupExistingHtmlDescriptions,
+  expirePastDeadlineJobs,
   pruneNonRemoteOutsideIndiaJobs,
   syncCompanyWatchlist,
 } from '../backend/src/services/discoveryService';
@@ -18,6 +19,8 @@ async function main() {
   await db.migrate();
   const cleaned = await cleanupExistingHtmlDescriptions();
   console.log(`Cleaned ${cleaned} existing HTML job descriptions.`);
+  const expired = await expirePastDeadlineJobs();
+  console.log(`Marked ${expired} past-deadline jobs as expired.`);
   const pruned = await pruneNonRemoteOutsideIndiaJobs();
   console.log(`Removed ${pruned} non-remote outside-India jobs.`);
 

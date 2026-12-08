@@ -15,6 +15,7 @@ import { JobDiscoveryPage } from './pages/JobDiscoveryPage';
 import { JobSourcesPage } from './pages/JobSourcesPage';
 import { RecommendedJobsPage } from './pages/RecommendedJobsPage';
 import { ResumeManagerPage } from './pages/ResumeManagerPage';
+import { ResumeStudioPage } from './pages/ResumeStudioPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 function AppRoutes() {
@@ -33,6 +34,7 @@ function AppRoutes() {
       <Route element={<Layout />}>
         <Route path="/" element={<DashboardPage />} />
         <Route path="/resumes" element={<ResumeManagerPage />} />
+        <Route path="/resume-studio" element={<ResumeStudioPage />} />
         <Route path="/profile" element={<CandidateProfilePage />} />
         <Route path="/jobs" element={<JobDiscoveryPage />} />
         <Route path="/jobs/:id" element={<JobDetailsPage />} />

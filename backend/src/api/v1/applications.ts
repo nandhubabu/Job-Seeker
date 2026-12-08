@@ -5,13 +5,21 @@ import {
   APPLICATION_STATUSES,
   approveApplicationForSubmission,
   createApplication,
+  generateApplicationInterviewPrep,
   getApplicationById,
   listApplications,
   prepareApplicationPackage,
   submitApplication,
   updateApplication,
 } from '../../services/applicationService';
-import { buildApplicationEmailDraft, sendApplicationEmail } from '../../services/emailService';
+import {
+  batchPrepareHrEmailApplications,
+  buildApplicationEmailDraft,
+  buildFollowUpEmailDraft,
+  getHrEmailQueue,
+  sendApplicationEmail,
+  sendFollowUpEmail,
+} from '../../services/emailService';
 
 const router = Router();
 router.use(requireAuth);
@@ -37,6 +45,25 @@ router.post(
     const body = createSchema.parse(req.body);
     const application = await createApplication(req.userId, body);
     res.status(201).json({ application });
+  })
+);
+
+router.get(
+  '/hr-email-queue',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const minScore = typeof req.query.min_score === 'string' && req.query.min_score ? Number(req.query.min_score) : 0;
+    const limit = typeof req.query.limit === 'string' && req.query.limit ? Number(req.query.limit) : 40;
+    const items = await getHrEmailQueue(req.userId, { minScore, limit });
+    res.json({ items });
+  })
+);
+
+router.post(
+  '/batch-prepare-emails',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const body = z.object({ job_ids: z.array(z.string().min(1)).min(1).max(15) }).parse(req.body);
+    const result = await batchPrepareHrEmailApplications(req.userId, body.job_ids);
+    res.json(result);
   })
 );
 
@@ -165,6 +192,38 @@ router.post(
   asyncHandler<AuthenticatedRequest>(async (req, res) => {
     const body = sendEmailSchema.parse(req.body);
     const result = await sendApplicationEmail(req.userId, String(req.params.id), body);
+    res.json(result);
+  })
+);
+
+router.post(
+  '/:id/follow-up-draft',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const draft = await buildFollowUpEmailDraft(req.userId, String(req.params.id));
+    res.json({ draft });
+  })
+);
+
+router.post(
+  '/:id/send-follow-up',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const body = z
+      .object({
+        to: z.string().email(),
+        subject: z.string().min(1).max(300),
+        body: z.string().min(10).max(20000),
+        user_confirmed: z.boolean(),
+      })
+      .parse(req.body);
+    const result = await sendFollowUpEmail(req.userId, String(req.params.id), body);
+    res.json(result);
+  })
+);
+
+router.post(
+  '/:id/interview-prep',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const result = await generateApplicationInterviewPrep(req.userId, String(req.params.id));
     res.json(result);
   })
 );

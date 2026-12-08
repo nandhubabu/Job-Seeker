@@ -1,14 +1,22 @@
 import fs from 'node:fs/promises';
 import nodemailer from 'nodemailer';
 import { v4 as uuidv4 } from 'uuid';
+import { runRoutedTask } from '../ai/modelRouter';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../core/errors';
 import { decryptSecret, encryptSecret, maskSecret } from '../core/security';
 import { getDb, parseBoolColumn } from '../database/client';
-import { getApplicationById } from './applicationService';
+import { createApplication, getApplicationById, prepareApplicationPackage } from './applicationService';
 import { getCandidateProfile } from './candidateService';
-import { getJobById } from './discoveryService';
+import { getJobById, isSoftwareDeveloperJob } from './discoveryService';
 import { createCoverLetterDocument, getDocumentById } from './documentService';
 import { createNotification } from './notificationService';
+
+function buildComposeLinks(to: string, subject: string, body: string) {
+  return {
+    mailtoUrl: `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
+    gmailComposeUrl: `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
+  };
+}
 
 export interface SmtpSettingsMasked {
   configured: boolean;
@@ -231,9 +239,7 @@ export async function buildApplicationEmailDraft(
   const subject = `Application for ${job.title} - ${profile.full_name || 'Candidate'}`;
   const to = job.contact_email || '';
   const attachment = await resolveResumeAttachment(userId, app, options.resumeId);
-
-  const mailtoUrl = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  const gmailComposeUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const { mailtoUrl, gmailComposeUrl } = buildComposeLinks(to, subject, body);
 
   return {
     applicationId: app.id,
@@ -350,5 +356,219 @@ export async function sendApplicationEmail(
     messageId: info.messageId || '',
     sentTo: input.to.trim(),
     attachmentFilename: attachment.filename,
+  };
+}
+
+export interface HrEmailQueueItem {
+  jobId: string;
+  applicationId: string | null;
+  applicationStatus: string | null;
+  reviewApproved: boolean;
+  companyName: string;
+  jobTitle: string;
+  location: string;
+  contactEmail: string;
+  primarySource: string;
+  matchScore: number | null;
+}
+
+export async function getHrEmailQueue(
+  userId: string,
+  options: { minScore?: number; limit?: number } = {}
+): Promise<HrEmailQueueItem[]> {
+  const db = getDb();
+  const minScore = options.minScore ?? 0;
+  const limit = Math.min(100, Math.max(1, options.limit ?? 40));
+
+  const rows = await db.query<Record<string, unknown>>(
+    `SELECT j.id AS job_id, j.company_name, j.title, j.location, j.description, j.contact_email, j.primary_source,
+            COALESCE(m.manual_override_score, m.match_score) AS match_score,
+            a.id AS application_id, a.status AS application_status, a.review_approved
+     FROM jobs j
+     LEFT JOIN job_matches m ON m.job_id = j.id
+     LEFT JOIN applications a ON a.job_id = j.id AND a.user_id = j.user_id
+     WHERE j.user_id = $1 AND j.is_deleted = $2 AND j.status = 'active'
+       AND j.contact_email IS NOT NULL AND j.contact_email != ''
+       AND (a.status IS NULL OR a.status NOT IN ('Applied', 'Assessment', 'Interview', 'Offer', 'Rejected', 'Withdrawn'))
+     ORDER BY COALESCE(m.manual_override_score, m.match_score, 0) DESC, j.discovered_at DESC`,
+    [userId, false]
+  );
+
+  const items: HrEmailQueueItem[] = [];
+  for (const r of rows) {
+    if (items.length >= limit) break;
+    const score = r.match_score !== null && r.match_score !== undefined ? Number(r.match_score) : null;
+    if (minScore > 0 && (score === null || score < minScore)) continue;
+    const isDev = isSoftwareDeveloperJob({
+      title: String(r.title || ''),
+      description: String(r.description || ''),
+    });
+    if (!isDev) continue;
+    items.push({
+      jobId: String(r.job_id),
+      applicationId: r.application_id ? String(r.application_id) : null,
+      applicationStatus: r.application_status ? String(r.application_status) : null,
+      reviewApproved: parseBoolColumn(r.review_approved),
+      companyName: String(r.company_name),
+      jobTitle: String(r.title),
+      location: String(r.location || ''),
+      contactEmail: String(r.contact_email),
+      primarySource: String(r.primary_source || ''),
+      matchScore: score,
+    });
+  }
+  return items;
+}
+
+export async function batchPrepareHrEmailApplications(userId: string, jobIds: string[]) {
+  const db = getDb();
+  const prepared: Array<{ jobId: string; applicationId: string; draft: ApplicationEmailDraft }> = [];
+  for (const jobId of jobIds.slice(0, 15)) {
+    const existing = await db.queryOne<{ id: string }>(
+      `SELECT id FROM applications WHERE user_id = $1 AND job_id = $2`,
+      [userId, jobId]
+    );
+    const appId = existing ? existing.id : (await createApplication(userId, { job_id: jobId, status: 'Saved' })).id;
+    await prepareApplicationPackage(userId, appId);
+    const draft = await buildApplicationEmailDraft(userId, appId);
+    prepared.push({ jobId, applicationId: appId, draft });
+  }
+  return { preparedCount: prepared.length, items: prepared };
+}
+
+export interface FollowUpEmailDraft {
+  applicationId: string;
+  companyName: string;
+  jobTitle: string;
+  to: string;
+  subject: string;
+  body: string;
+  appliedDate: string;
+  mailtoUrl: string;
+  gmailComposeUrl: string;
+}
+
+export async function buildFollowUpEmailDraft(userId: string, applicationId: string): Promise<FollowUpEmailDraft> {
+  const db = getDb();
+  const app = await getApplicationById(userId, applicationId);
+  const job = await getJobById(userId, app.job_id);
+  const profile = await getCandidateProfile(userId);
+  const appliedDate = (app.applied_at || app.updated_at).slice(0, 10);
+
+  const fallbackBody = [
+    `Dear Hiring Team at ${job.company_name},`,
+    '',
+    `I hope you are doing well. I am writing to kindly follow up on my application for the ${job.title} position submitted on ${appliedDate}.`,
+    '',
+    `I remain very enthusiastic about contributing my skills to ${job.company_name} and would be glad to share any additional details or schedule a conversation at your convenience.`,
+    '',
+    `Thank you for your time and consideration.`,
+    '',
+    `Best regards,`,
+    `${profile.full_name || 'Candidate'}`,
+    profile.phone ? `Phone: ${profile.phone}` : '',
+    profile.email ? `Email: ${profile.email}` : '',
+  ]
+    .filter((l, i, arr) => l !== '' || (i > 0 && arr[i - 1] !== ''))
+    .join('\n');
+
+  const routed = await runRoutedTask<{ body: string }>({
+    userId,
+    taskName: 'application_assistant',
+    prompt: {
+      systemPrompt:
+        'Write a brief, polite 3-paragraph job application follow-up email using ONLY verified candidate facts. Return JSON {"body": "..."}.',
+      userPrompt: JSON.stringify({
+        candidateName: profile.full_name,
+        jobTitle: job.title,
+        companyName: job.company_name,
+        appliedDate,
+      }),
+      expectJson: true,
+    },
+    validate: (raw) => {
+      const obj = raw as { body?: string };
+      return { body: typeof obj.body === 'string' && obj.body ? obj.body : fallbackBody };
+    },
+    heuristicFallback: () => ({ body: fallbackBody }),
+  });
+
+  await db.execute(`UPDATE applications SET follow_up_draft = $1, updated_at = $2 WHERE id = $3 AND user_id = $4`, [
+    routed.data.body,
+    new Date().toISOString(),
+    applicationId,
+    userId,
+  ]);
+
+  const to = job.contact_email || '';
+  const subject = `Following up: ${job.title} Application - ${profile.full_name || 'Candidate'}`;
+  const { mailtoUrl, gmailComposeUrl } = buildComposeLinks(to, subject, routed.data.body);
+
+  return {
+    applicationId,
+    companyName: job.company_name,
+    jobTitle: job.title,
+    to,
+    subject,
+    body: routed.data.body,
+    appliedDate,
+    mailtoUrl,
+    gmailComposeUrl,
+  };
+}
+
+export async function sendFollowUpEmail(
+  userId: string,
+  applicationId: string,
+  input: { to: string; subject: string; body: string; user_confirmed: boolean }
+) {
+  if (!input.user_confirmed) {
+    throw new ForbiddenError('Follow-up email blocked: explicit user confirmation is required.');
+  }
+  const db = getDb();
+  const app = await getApplicationById(userId, applicationId);
+  const job = await getJobById(userId, app.job_id);
+  const profile = await getCandidateProfile(userId);
+  const { transporter, row } = await createSmtpTransporter(userId);
+  const fromDisplay = row.from_name || profile.full_name || row.smtp_user;
+  const fromAddr = row.from_email || row.smtp_user;
+
+  const info = await transporter.sendMail({
+    from: `"${fromDisplay}" <${fromAddr}>`,
+    to: input.to.trim(),
+    replyTo: profile.email || fromAddr,
+    subject: input.subject.trim(),
+    text: input.body,
+  });
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const nextFollowUpIso = new Date(now.getTime() + 7 * 86400_000).toISOString();
+
+  await db.execute(`UPDATE applications SET follow_up_date = $1, follow_up_draft = $2, updated_at = $3 WHERE id = $4 AND user_id = $5`, [
+    nextFollowUpIso,
+    input.body,
+    nowIso,
+    applicationId,
+    userId,
+  ]);
+
+  await db.execute(
+    `INSERT INTO application_events (id, application_id, event_type, from_status, to_status, details)
+     VALUES ($1,$2,$3,$4,$5,$6)`,
+    [
+      uuidv4(),
+      applicationId,
+      'follow_up_sent',
+      app.status,
+      app.status,
+      { to: input.to.trim(), subject: input.subject.trim(), messageId: info.messageId || '', sentAt: nowIso },
+    ]
+  );
+
+  return {
+    application: await getApplicationById(userId, applicationId),
+    sentTo: input.to.trim(),
+    companyName: job.company_name,
   };
 }

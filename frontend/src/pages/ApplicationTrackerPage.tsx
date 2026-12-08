@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, ExternalLink, Mail, Send, ShieldCheck, Upload } from 'lucide-react';
+import { BookOpen, CheckCircle2, ExternalLink, Mail, Send, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import { EmptyState, ErrorBanner, LoadingState, MatchScoreBadge, PageHeader, StatusBadge } from '../components/Badges';
 import { applicationsApi, extractErrorMessage, resumeApi } from '../services/api';
-import type { ApplicationDto, ApplicationEmailDraft, ResumeDto } from '../types/api';
+import type {
+  ApplicationDto,
+  ApplicationEmailDraft,
+  FollowUpEmailDraft,
+  HrEmailQueueItem,
+  ResumeDto,
+} from '../types/api';
 
 const STATUS_OPTIONS = [
   'New',
@@ -24,6 +30,10 @@ export function ApplicationTrackerPage() {
   const [resumes, setResumes] = useState<ResumeDto[]>([]);
   const [selectedResumeId, setSelectedResumeId] = useState<string>('');
   const [emailDraft, setEmailDraft] = useState<ApplicationEmailDraft | null>(null);
+  const [followUpDraft, setFollowUpDraft] = useState<FollowUpEmailDraft | null>(null);
+  const [hrQueue, setHrQueue] = useState<HrEmailQueueItem[]>([]);
+  const [showHrQueue, setShowHrQueue] = useState(false);
+  const [selectedQueueJobIds, setSelectedQueueJobIds] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -33,12 +43,14 @@ export function ApplicationTrackerPage() {
   const load = async (keepId?: string) => {
     setLoading(true);
     try {
-      const [list, resumeList] = await Promise.all([
+      const [list, resumeList, queueList] = await Promise.all([
         applicationsApi.list(statusFilter || undefined),
         resumeApi.list(),
+        applicationsApi.hrEmailQueue(0, 30).catch(() => [] as HrEmailQueueItem[]),
       ]);
       setApps(list);
       setResumes(resumeList);
+      setHrQueue(queueList);
       const targetId = keepId || selected?.id || list[0]?.id;
       if (targetId && list.some((a) => a.id === targetId)) {
         const fullApp = await applicationsApi.get(targetId);
@@ -55,6 +67,7 @@ export function ApplicationTrackerPage() {
         setSelectedResumeId(resumeList.find((r) => r.is_primary)?.id || resumeList[0]?.id || '');
       }
       setEmailDraft(null);
+      setFollowUpDraft(null);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -213,6 +226,80 @@ export function ApplicationTrackerPage() {
     }
   };
 
+  const handleBuildFollowUp = async () => {
+    if (!selected) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const draft = await applicationsApi.buildFollowUpDraft(selected.id);
+      setFollowUpDraft(draft);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSendFollowUp = async () => {
+    if (!selected || !followUpDraft) return;
+    if (!followUpDraft.to.trim()) {
+      setError('Enter a valid HR email recipient for the follow-up.');
+      return;
+    }
+    if (!window.confirm(`Send follow-up email to ${followUpDraft.to}?`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await applicationsApi.sendFollowUpEmail(selected.id, {
+        to: followUpDraft.to,
+        subject: followUpDraft.subject,
+        body: followUpDraft.body,
+        user_confirmed: true,
+      });
+      setFollowUpDraft(null);
+      setMessage(`Follow-up sent to ${res.sentTo}. Next reminder scheduled +7 days.`);
+      await load(res.application.id);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGenerateInterviewPrep = async () => {
+    if (!selected) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await applicationsApi.generateInterviewPrep(selected.id);
+      setSelected(res.application);
+      setMessage(`Generated ${res.items.length} tailored interview prep questions (${res.modelUsed}).`);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBatchPrepareHrQueue = async () => {
+    const ids = selectedQueueJobIds.length ? selectedQueueJobIds : hrQueue.slice(0, 5).map((q) => q.jobId);
+    if (!ids.length) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await applicationsApi.batchPrepareEmails(ids);
+      setSelectedQueueJobIds([]);
+      setMessage(
+        `Prepared ${res.preparedCount} HR email application(s) with cover letter & your uploaded resume. Review & approve each below before sending.`
+      );
+      await load(res.items[0]?.applicationId);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const dynamicMailto = emailDraft
     ? `mailto:${encodeURIComponent(emailDraft.to)}?subject=${encodeURIComponent(emailDraft.subject)}&body=${encodeURIComponent(emailDraft.body)}`
     : '#';
@@ -224,22 +311,88 @@ export function ApplicationTrackerPage() {
     <div>
       <PageHeader
         title="Application Tracker"
-        subtitle="Human-approved submission gate, HR email drafting/sending with resume attachment, and auditable timelines."
+        subtitle="Human-approved submission gate, HR email queue & follow-ups, interview prep, and auditable timelines."
         actions={
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-          >
-            <option value="">All Statuses</option>
-            {STATUS_OPTIONS.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            {hrQueue.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowHrQueue((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+              >
+                <Mail className="h-3.5 w-3.5" />
+                {showHrQueue ? 'Hide' : 'Show'} HR Email Queue ({hrQueue.length})
+              </button>
+            )}
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">All Statuses</option>
+              {STATUS_OPTIONS.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
         }
       />
+
+      {showHrQueue && hrQueue.length > 0 && (
+        <div className="mb-6 rounded-xl border border-indigo-200 bg-indigo-50/40 p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                HR Direct Email Queue ({hrQueue.length} Dev Roles with HR Email)
+              </h2>
+              <p className="text-xs text-slate-600">
+                Select up to 15 vacancies to batch-prepare cover letters &amp; attach your uploaded resume. Nothing is sent until you review and confirm.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleBatchPrepareHrQueue()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {selectedQueueJobIds.length
+                ? `Prepare ${selectedQueueJobIds.length} Selected`
+                : `Prepare Top ${Math.min(5, hrQueue.length)}`}
+            </button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {hrQueue.slice(0, 12).map((q) => {
+              const checked = selectedQueueJobIds.includes(q.jobId);
+              return (
+                <label
+                  key={q.jobId}
+                  className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 text-xs"
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) => {
+                      setSelectedQueueJobIds((prev) =>
+                        e.target.checked ? [...prev, q.jobId] : prev.filter((id) => id !== q.jobId)
+                      );
+                    }}
+                    className="mt-0.5"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-semibold text-slate-900">{q.jobTitle}</div>
+                    <div className="truncate text-slate-600">{q.companyName}</div>
+                    <div className="mt-1 truncate text-[11px] font-medium text-emerald-700">{q.contactEmail}</div>
+                  </div>
+                  <MatchScoreBadge score={q.matchScore} />
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <ErrorBanner message={error} />
       {message && (
@@ -320,6 +473,24 @@ export function ApplicationTrackerPage() {
                     className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-600 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
                   >
                     <Mail className="h-4 w-4" /> Draft HR Email
+                  </button>
+                  {selected.status === 'Applied' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleBuildFollowUp()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-600 px-3.5 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-50"
+                    >
+                      <Mail className="h-4 w-4" /> Draft Follow-Up
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleGenerateInterviewPrep()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <BookOpen className="h-4 w-4" /> Interview Prep
                   </button>
                   {selected.status !== 'Applied' && (
                     <button
@@ -497,6 +668,87 @@ export function ApplicationTrackerPage() {
               >
                 Save Tracker Updates
               </button>
+
+              {followUpDraft && (
+                <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/40 p-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      7-Day Follow-Up Email Draft (Applied: {followUpDraft.appliedDate})
+                    </h3>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">To (HR Email)</label>
+                      <input
+                        type="email"
+                        value={followUpDraft.to}
+                        onChange={(e) => setFollowUpDraft({ ...followUpDraft, to: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">Subject</label>
+                      <input
+                        value={followUpDraft.subject}
+                        onChange={(e) => setFollowUpDraft({ ...followUpDraft, subject: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                      />
+                    </div>
+                  </div>
+                  <textarea
+                    rows={6}
+                    value={followUpDraft.body}
+                    onChange={(e) => setFollowUpDraft({ ...followUpDraft, body: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 bg-white p-3 text-xs leading-relaxed"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(followUpDraft.to)}&su=${encodeURIComponent(followUpDraft.subject)}&body=${encodeURIComponent(followUpDraft.body)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Open in Gmail <ExternalLink className="h-3 w-3" />
+                    </a>
+                    <a
+                      href={`mailto:${encodeURIComponent(followUpDraft.to)}?subject=${encodeURIComponent(followUpDraft.subject)}&body=${encodeURIComponent(followUpDraft.body)}`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Open in Mail App
+                    </a>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleSendFollowUp()}
+                      className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+                    >
+                      <Send className="h-3.5 w-3.5" /> Send Follow-Up via SMTP
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {(selected.interview_prep?.length ?? 0) > 0 && (
+                <div className="border-t border-slate-100 pt-4">
+                  <h3 className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                    <BookOpen className="h-4 w-4 text-indigo-600" /> Interview Prep Pack ({selected.interview_prep!.length} Prompts)
+                  </h3>
+                  <div className="space-y-2.5">
+                    {selected.interview_prep!.map((item, idx) => (
+                      <div key={idx} className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="rounded bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-800">
+                            {item.category}
+                          </span>
+                          <span className="text-[11px] font-medium text-slate-500">{item.focusArea}</span>
+                        </div>
+                        <div className="mt-1.5 font-semibold text-slate-900">{item.question}</div>
+                        <p className="mt-1 text-slate-600">Tip: {item.preparationTip}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {(selected.events?.length ?? 0) > 0 && (
                 <div className="border-t border-slate-100 pt-4">

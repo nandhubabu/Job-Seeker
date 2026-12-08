@@ -1,4 +1,8 @@
-import { cosineSimilarity, generateDeterministicEmbedding } from './embeddings';
+import {
+  cosineSimilarity,
+  generateDeterministicEmbedding,
+  generateSemanticEmbeddingForUser,
+} from './embeddings';
 import { runRoutedTask } from './modelRouter';
 import { rerankCandidateJobFit } from './reranker';
 import { compareSkillSets, type RelatedSkillMatch } from './skillsTaxonomy';
@@ -140,18 +144,22 @@ export async function computeHybridJobMatch(
   const skillScore = Number((skillRatio * weights.technical_skills).toFixed(2));
 
   // 2. Responsibilities & Semantic Fit (default 25)
-  const candVec =
-    candidate.profileEmbedding && candidate.profileEmbedding.length > 0
-      ? candidate.profileEmbedding
-      : generateDeterministicEmbedding(
-          `${candidate.headline} ${candidate.summary} ${candSkillNames.join(' ')} ${candidate.projects
-            .map((p) => `${p.name} ${p.description}`)
-            .join(' ')}`
-        );
-  const jobVec =
-    job.descriptionEmbedding && job.descriptionEmbedding.length > 0
+  const candText = `${candidate.headline} ${candidate.summary} ${candSkillNames.join(' ')} ${candidate.projects
+    .map((p) => `${p.name} ${p.description}`)
+    .join(' ')}`;
+  const jobText = `${job.title} ${job.description}`;
+
+  const candEmbRes = await generateSemanticEmbeddingForUser(userId, candText);
+  let candVec = candEmbRes.vector;
+  let jobVec =
+    candEmbRes.provider === 'heuristic' && job.descriptionEmbedding && job.descriptionEmbedding.length > 0
       ? job.descriptionEmbedding
-      : generateDeterministicEmbedding(`${job.title} ${job.description}`);
+      : (await generateSemanticEmbeddingForUser(userId, jobText)).vector;
+
+  if (candVec.length !== jobVec.length) {
+    candVec = generateDeterministicEmbedding(candText);
+    jobVec = generateDeterministicEmbedding(jobText);
+  }
 
   const embeddingSim = cosineSimilarity(candVec, jobVec);
   const rerank = rerankCandidateJobFit({

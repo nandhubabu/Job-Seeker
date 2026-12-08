@@ -139,3 +139,102 @@ export function generateApplicationQuestionAnswers(
 
   return baseAnswers;
 }
+
+export interface InterviewPrepItem {
+  category: 'Technical' | 'Project Deep Dive' | 'Behavioral';
+  question: string;
+  focusArea: string;
+  preparationTip: string;
+}
+
+export async function generateInterviewPrepPack(
+  userId: string,
+  candidate: CandidateMatchContext,
+  job: JobMatchInput,
+  matchedSkills: string[],
+  missingSkills: string[]
+): Promise<{ items: InterviewPrepItem[]; modelUsed: string }> {
+  const topProj = candidate.projects[0];
+  const secondProj = candidate.projects[1];
+  const primaryTech = matchedSkills.slice(0, 4).join(', ') || candidate.skills.slice(0, 4).map((s) => s.name).join(', ') || 'Core Stack';
+
+  const fallbackItems: InterviewPrepItem[] = [
+    {
+      category: 'Technical',
+      question: `Walk through how you design and debug APIs or application state using ${primaryTech} for a production ${job.title} workflow.`,
+      focusArea: primaryTech,
+      preparationTip: 'Cover request/response validation, error handling, database queries, and automated tests you actually built.',
+    },
+    ...(missingSkills.length > 0
+      ? [
+          {
+            category: 'Technical' as const,
+            question: `This role lists ${missingSkills.slice(0, 3).join(', ')}. How do your existing fundamentals map to these tools?`,
+            focusArea: `Gap bridge: ${missingSkills.slice(0, 3).join(', ')}`,
+            preparationTip: 'Be transparent about what you have used vs. what you are actively learning, and map concepts to similar tools you know.',
+          },
+        ]
+      : []),
+    {
+      category: 'Project Deep Dive',
+      question: topProj
+        ? `Deep dive into "${topProj.name}": why did you choose ${topProj.technologies.slice(0, 4).join(', ') || 'this architecture'} and what trade-offs did you make?`
+        : `Describe the toughest technical bug you solved in a college, personal, or internship project.`,
+      focusArea: topProj ? topProj.name : 'Project Architecture',
+      preparationTip: topProj?.outcomes[0]
+        ? `Highlight your verified result: ${topProj.outcomes[0]}`
+        : 'Structure your explanation around Problem -> Architecture -> Edge Cases -> Outcome.',
+    },
+    ...(secondProj
+      ? [
+          {
+            category: 'Project Deep Dive' as const,
+            question: `In "${secondProj.name}", how would you scale it or add automated testing if traffic grew 10x?`,
+            focusArea: secondProj.name,
+            preparationTip: 'Discuss indexing, caching, pagination, and separating business logic from transport layers.',
+          },
+        ]
+      : []),
+    {
+      category: 'Behavioral',
+      question: `Why ${job.companyName} and why are you targeting the ${job.title} role right now?`,
+      focusArea: 'Role Motivation',
+      preparationTip: `Connect ${job.companyName}'s domain with 1-2 verified skills (${matchedSkills.slice(0, 3).join(', ') || 'software engineering'}) you want to grow.`,
+    },
+  ];
+
+  const routed = await runRoutedTask<{ items: InterviewPrepItem[] }>({
+    userId,
+    taskName: 'application_assistant',
+    prompt: {
+      systemPrompt:
+        'Generate 5 realistic interview questions & prep tips for the candidate and target role using ONLY verified candidate facts. Return JSON {"items": [{"category": "Technical"|"Project Deep Dive"|"Behavioral", "question": "...", "focusArea": "...", "preparationTip": "..."}]}.',
+      userPrompt: JSON.stringify({
+        jobTitle: job.title,
+        company: job.companyName,
+        requiredSkills: job.requiredSkills,
+        matchedSkills,
+        missingSkills,
+        projects: candidate.projects.slice(0, 3).map((p) => ({
+          name: p.name,
+          technologies: p.technologies,
+          outcomes: p.outcomes,
+        })),
+      }),
+      expectJson: true,
+    },
+    validate: (raw) => {
+      const obj = raw as { items?: InterviewPrepItem[] };
+      if (Array.isArray(obj.items) && obj.items.length >= 3) {
+        return { items: obj.items };
+      }
+      return { items: fallbackItems };
+    },
+    heuristicFallback: () => ({ items: fallbackItems }),
+  });
+
+  return {
+    items: routed.data.items,
+    modelUsed: routed.provider === 'heuristic' ? routed.modelName : `${routed.provider}:${routed.modelName}`,
+  };
+}

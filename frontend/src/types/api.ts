@@ -265,6 +265,8 @@ export interface ApplicationDto {
   resume_version_id: string | null;
   cover_letter_doc_id: string | null;
   prepared_answers: ApplicationQuestionAnswer[];
+  interview_prep?: InterviewPrepItem[];
+  follow_up_draft?: string;
   review_approved: boolean;
   approved_at: string | null;
   applied_at: string | null;
@@ -356,6 +358,85 @@ export interface AIProviderStatus {
   source: 'user' | 'env' | 'built_in' | 'none';
   updatedAt: string | null;
   note?: string;
+}
+
+export type ResumeTemplateId = 'ats-minimal' | 'modern-developer' | 'fresher-projects' | 'compact-onepage';
+
+export interface ResumeTemplateMeta {
+  id: ResumeTemplateId;
+  name: string;
+  description: string;
+  bestFor: string;
+}
+
+export interface StudioResumeData {
+  fullName: string;
+  headline: string;
+  email: string;
+  phone: string;
+  location: string;
+  githubUrl: string;
+  linkedinUrl: string;
+  portfolioUrl: string;
+  summary: string;
+  skills: string[];
+  projects: Array<{ name: string; description: string; technologies: string[]; highlights: string[] }>;
+  experience: Array<{ title: string; company: string; duration: string; highlights: string[] }>;
+  education: Array<{ degree: string; institution: string; graduation_year: string; grade: string }>;
+  certifications: string[];
+  achievements: string[];
+}
+
+export interface ResumeStudioDraftDto {
+  id: string;
+  template_id: ResumeTemplateId;
+  title: string;
+  target_role: string;
+  resume_data: StudioResumeData;
+  html_preview: string;
+  linked_resume_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HrEmailQueueItem {
+  jobId: string;
+  applicationId: string | null;
+  applicationStatus: string | null;
+  reviewApproved: boolean;
+  companyName: string;
+  jobTitle: string;
+  location: string;
+  contactEmail: string;
+  primarySource: string;
+  matchScore: number | null;
+}
+
+export interface FollowUpEmailDraft {
+  applicationId: string;
+  companyName: string;
+  jobTitle: string;
+  to: string;
+  subject: string;
+  body: string;
+  appliedDate: string;
+  mailtoUrl: string;
+  gmailComposeUrl: string;
+}
+
+export interface InterviewPrepItem {
+  category: 'Technical' | 'Project Deep Dive' | 'Behavioral';
+  question: string;
+  focusArea: string;
+  preparationTip: string;
+}
+
+export interface SkillGapRoadmapItem {
+  skill: string;
+  demandCount: number;
+  demandPercent: number;
+  avgJobScore: number;
+  sampleJobs: Array<{ jobId: string; title: string; companyName: string; score: number }>;
 }
 
 export interface ApplicationEmailDraft {

@@ -495,6 +495,60 @@ export function isEligibleGeographyAndRemote(job: {
   return true;
 }
 
+export function isEntryLevel0To2YearsJob(job: {
+  title: string;
+  description: string;
+  experience_min_years: number | null;
+  experience_max_years?: number | null;
+  experience_requirement: string;
+  employment_type: string;
+}): boolean {
+  if (isFresherJob(job)) return true;
+  const titleLower = job.title.toLowerCase();
+  if (/\b(senior|sr\.?|staff|principal|lead|manager|director|architect|head of|vp|chief|iii|iv|l5|l6)\b/i.test(titleLower)) {
+    return false;
+  }
+  if (job.experience_min_years !== null) {
+    return job.experience_min_years <= 2;
+  }
+  const combined = `${job.title} ${job.experience_requirement} ${job.description}`.toLowerCase();
+  if (/\b([3-9]|1\d)\s*\+?\s*(?:yrs?|years?)\b/i.test(combined)) {
+    return false;
+  }
+  if (/\b(sde[- ]?1|sde[- ]?i\b|engineer[- ]?i\b|level\s*1|0\s*[-–to]+\s*2\s*(?:yrs?|years?)|1\s*[-–to]+\s*2\s*(?:yrs?|years?)|early career)\b/i.test(combined)) {
+    return true;
+  }
+  return false;
+}
+
+export async function expirePastDeadlineJobs(userId?: string): Promise<number> {
+  const db = getDb();
+  const rows = userId
+    ? await db.query<{ id: string; application_deadline: string }>(
+        `SELECT id, application_deadline FROM jobs WHERE user_id = $1 AND status = 'active' AND is_deleted = $2 AND application_deadline IS NOT NULL AND application_deadline != ''`,
+        [userId, false]
+      )
+    : await db.query<{ id: string; application_deadline: string }>(
+        `SELECT id, application_deadline FROM jobs WHERE status = 'active' AND is_deleted = $1 AND application_deadline IS NOT NULL AND application_deadline != ''`,
+        [false]
+      );
+
+  const nowMs = Date.now();
+  const nowIso = new Date().toISOString();
+  let expiredCount = 0;
+  for (const r of rows) {
+    const deadlineMs = new Date(String(r.application_deadline)).getTime();
+    if (!Number.isNaN(deadlineMs) && deadlineMs < nowMs) {
+      await db.execute(
+        `UPDATE jobs SET status = 'expired', last_verified_at = $1, updated_at = $2 WHERE id = $3`,
+        [nowIso, nowIso, String(r.id)]
+      );
+      expiredCount++;
+    }
+  }
+  return expiredCount;
+}
+
 export async function pruneNonRemoteOutsideIndiaJobs(userId?: string): Promise<number> {
   const db = getDb();
   const rows = userId
@@ -922,12 +976,179 @@ export async function cleanupExistingHtmlDescriptions(userId?: string): Promise<
   return cleanedCount;
 }
 
+export interface EffectiveWatchlistItem {
+  id: string;
+  watchlist_key: string;
+  name: string;
+  region: string;
+  state_hub: string;
+  connector_type: string;
+  careers_url: string;
+  config: Record<string, unknown>;
+  is_enabled: boolean;
+  is_custom: boolean;
+}
+
+export async function getEffectiveWatchlistForUser(userId: string): Promise<EffectiveWatchlistItem[]> {
+  const db = getDb();
+  const rows = await db.query<Record<string, unknown>>(
+    `SELECT * FROM user_watchlist_companies WHERE user_id = $1 ORDER BY created_at ASC`,
+    [userId]
+  );
+
+  const overrideEnabledByKey = new Map<string, boolean>();
+  const customItems: EffectiveWatchlistItem[] = [];
+
+  for (const r of rows) {
+    const key = String(r.watchlist_key ?? '');
+    if (key) {
+      overrideEnabledByKey.set(key, parseBoolColumn(r.is_enabled));
+    } else {
+      customItems.push({
+        id: String(r.id),
+        watchlist_key: '',
+        name: String(r.name),
+        region: String(r.region || 'Small Startup'),
+        state_hub: String(r.state_hub || ''),
+        connector_type: String(r.connector_type),
+        careers_url: String(r.careers_url || ''),
+        config: parseJsonColumn<Record<string, unknown>>(r.config, {}),
+        is_enabled: parseBoolColumn(r.is_enabled),
+        is_custom: true,
+      });
+    }
+  }
+
+  const builtInItems: EffectiveWatchlistItem[] = COMPANY_CAREER_WATCHLIST.map((c) => ({
+    id: c.id,
+    watchlist_key: c.id,
+    name: c.name,
+    region: c.region,
+    state_hub: c.state_hub || '',
+    connector_type: c.connector_type,
+    careers_url: c.careers_url,
+    config: c.config,
+    is_enabled: overrideEnabledByKey.has(c.id) ? Boolean(overrideEnabledByKey.get(c.id)) : true,
+    is_custom: false,
+  }));
+
+  return [...customItems, ...builtInItems];
+}
+
+export async function addCustomWatchlistCompany(
+  userId: string,
+  input: {
+    name: string;
+    region?: string;
+    state_hub?: string;
+    connector_type: string;
+    careers_url?: string;
+    config?: Record<string, unknown>;
+  }
+): Promise<EffectiveWatchlistItem> {
+  getConnector(input.connector_type);
+  const db = getDb();
+  const id = uuidv4();
+  const nowIso = new Date().toISOString();
+  await db.execute(
+    `INSERT INTO user_watchlist_companies (id, user_id, watchlist_key, name, region, state_hub, connector_type, careers_url, config, is_enabled, created_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [
+      id,
+      userId,
+      '',
+      input.name.trim(),
+      input.region?.trim() || 'Small Startup',
+      input.state_hub?.trim() || '',
+      input.connector_type.toLowerCase(),
+      input.careers_url?.trim() || '',
+      input.config ?? {},
+      true,
+      nowIso,
+      nowIso,
+    ]
+  );
+  const all = await getEffectiveWatchlistForUser(userId);
+  return all.find((x) => x.id === id)!;
+}
+
+export async function toggleWatchlistCompany(
+  userId: string,
+  idOrKey: string,
+  isEnabled: boolean
+): Promise<EffectiveWatchlistItem> {
+  const db = getDb();
+  const nowIso = new Date().toISOString();
+  const existingCustom = await db.queryOne<{ id: string }>(
+    `SELECT id FROM user_watchlist_companies WHERE id = $1 AND user_id = $2`,
+    [idOrKey, userId]
+  );
+
+  if (existingCustom) {
+    await db.execute(`UPDATE user_watchlist_companies SET is_enabled=$1, updated_at=$2 WHERE id=$3 AND user_id=$4`, [
+      isEnabled,
+      nowIso,
+      existingCustom.id,
+      userId,
+    ]);
+  } else {
+    const builtIn = COMPANY_CAREER_WATCHLIST.find((c) => c.id === idOrKey);
+    if (!builtIn) throw new NotFoundError('WatchlistCompany', idOrKey);
+
+    const existingOverride = await db.queryOne<{ id: string }>(
+      `SELECT id FROM user_watchlist_companies WHERE watchlist_key = $1 AND user_id = $2`,
+      [builtIn.id, userId]
+    );
+    if (existingOverride) {
+      await db.execute(`UPDATE user_watchlist_companies SET is_enabled=$1, updated_at=$2 WHERE id=$3 AND user_id=$4`, [
+        isEnabled,
+        nowIso,
+        existingOverride.id,
+        userId,
+      ]);
+    } else {
+      await db.execute(
+        `INSERT INTO user_watchlist_companies (id, user_id, watchlist_key, name, region, state_hub, connector_type, careers_url, config, is_enabled, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [
+          uuidv4(),
+          userId,
+          builtIn.id,
+          builtIn.name,
+          builtIn.region,
+          builtIn.state_hub || '',
+          builtIn.connector_type,
+          builtIn.careers_url,
+          builtIn.config,
+          isEnabled,
+          nowIso,
+          nowIso,
+        ]
+      );
+    }
+  }
+
+  const all = await getEffectiveWatchlistForUser(userId);
+  return all.find((x) => x.id === idOrKey || x.watchlist_key === idOrKey)!;
+}
+
+export async function deleteCustomWatchlistCompany(userId: string, id: string): Promise<void> {
+  const db = getDb();
+  const existing = await db.queryOne<{ id: string }>(
+    `SELECT id FROM user_watchlist_companies WHERE id = $1 AND user_id = $2 AND watchlist_key = ''`,
+    [id, userId]
+  );
+  if (!existing) throw new NotFoundError('CustomWatchlistCompany', id);
+  await db.execute(`DELETE FROM user_watchlist_companies WHERE id = $1 AND user_id = $2`, [id, userId]);
+}
+
 export async function syncCompanyWatchlist(
   userId: string,
-  options: { entryLevelOnly?: boolean; devOnly?: boolean } = {}
+  options: { entryLevelOnly?: boolean; maxExperienceYears?: 1 | 2; devOnly?: boolean } = {}
 ) {
   const existingSources = await listJobSources(userId);
   const sourceByName = new Map(existingSources.map((s) => [s.name.toLowerCase(), s]));
+  const effectiveWatchlist = (await getEffectiveWatchlistForUser(userId)).filter((c) => c.is_enabled);
 
   let companiesChecked = 0;
   let totalFetched = 0;
@@ -935,7 +1156,9 @@ export async function syncCompanyWatchlist(
   const newEntries: Array<{ title: string; company: string; source: string; url: string }> = [];
   const errors: Array<{ company: string; error: string }> = [];
 
-  for (const company of COMPANY_CAREER_WATCHLIST) {
+  const expMode = options.maxExperienceYears ?? 1;
+
+  for (const company of effectiveWatchlist) {
     companiesChecked++;
     try {
       let src = sourceByName.get(company.name.toLowerCase());
@@ -966,14 +1189,16 @@ export async function syncCompanyWatchlist(
         const parsed = await parseJobDescription(userId, normalizedItem.title, cleanDesc, normalizedItem.location);
 
         if (options.entryLevelOnly) {
-          const fresher = isFresherJob({
+          const matchInput = {
             title: normalizedItem.title,
             description: cleanDesc,
             experience_min_years: parsed.parsed.experience_min_years,
+            experience_max_years: parsed.parsed.experience_max_years,
             experience_requirement: parsed.parsed.experience_requirement,
             employment_type: normalizedItem.employmentType,
-          });
-          if (!fresher) continue;
+          };
+          const passesExp = expMode === 2 ? isEntryLevel0To2YearsJob(matchInput) : isFresherJob(matchInput);
+          if (!passesExp) continue;
         }
         if (options.devOnly) {
           const isDev = isSoftwareDeveloperJob({

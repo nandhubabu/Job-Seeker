@@ -2,11 +2,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../src/contexts/AuthContext';
+import { AnalyticsPage } from '../src/pages/AnalyticsPage';
 import { ApplicationTrackerPage } from '../src/pages/ApplicationTrackerPage';
 import { DashboardPage } from '../src/pages/DashboardPage';
 import { ExcelManagerPage } from '../src/pages/ExcelManagerPage';
 import { JobDiscoveryPage } from '../src/pages/JobDiscoveryPage';
 import { ResumeManagerPage } from '../src/pages/ResumeManagerPage';
+import { ResumeStudioPage } from '../src/pages/ResumeStudioPage';
 import { SettingsPage } from '../src/pages/SettingsPage';
 import * as apiModule from '../src/services/api';
 
@@ -237,6 +239,7 @@ describe('Frontend Pages: Dashboard, Resume Manager, Job Discovery, Tracker & Ex
       mailtoUrl: 'mailto:hr@synthetic.example.com',
       gmailComposeUrl: 'https://mail.google.com',
     });
+    vi.spyOn(apiModule.applicationsApi, 'hrEmailQueue').mockResolvedValue([]);
     vi.spyOn(apiModule.applicationsApi, 'list').mockResolvedValue([sampleApp]);
     vi.spyOn(apiModule.applicationsApi, 'get').mockResolvedValue(sampleApp);
     const approveAppSpy = vi
@@ -328,5 +331,84 @@ describe('Frontend Pages: Dashboard, Resume Manager, Job Discovery, Tracker & Ex
       })
     );
     await waitFor(() => expect(urlInput.value).toBe(''));
+  });
+
+  it('renders Multi-Template Resume Studio and Analytics Skills-Gap Roadmap', async () => {
+    vi.spyOn(apiModule.resumeStudioApi, 'templates').mockResolvedValue([
+      {
+        id: 'fresher-projects',
+        name: 'Fresher Project-Showcase',
+        description: 'Highlights projects & skills first.',
+        bestFor: 'Freshers & Interns',
+      },
+    ]);
+    vi.spyOn(apiModule.resumeStudioApi, 'listDrafts').mockResolvedValue([]);
+    vi.spyOn(apiModule.jobsApi, 'list').mockResolvedValue({ items: [], total: 0 });
+    const createSpy = vi.spyOn(apiModule.resumeStudioApi, 'createDraft').mockResolvedValue({
+      id: 'draft-1',
+      template_id: 'fresher-projects',
+      title: 'Test Resume',
+      target_role: 'Developer',
+      resume_data: {
+        fullName: 'Nandhu',
+        headline: 'Full Stack Developer',
+        email: 'nandhu@example.com',
+        phone: '',
+        location: 'Kerala',
+        githubUrl: '',
+        linkedinUrl: '',
+        portfolioUrl: '',
+        summary: 'Developer summary',
+        skills: ['TypeScript', 'React'],
+        projects: [],
+        experience: [],
+        education: [],
+        certifications: [],
+        achievements: [],
+      },
+      html_preview: '<html><body>Preview</body></html>',
+      linked_resume_id: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+
+    render(
+      <MemoryRouter>
+        <ResumeStudioPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(screen.getByText('Fresher Project-Showcase')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Create Resume from Verified Profile/i }));
+    await waitFor(() => expect(createSpy).toHaveBeenCalled());
+
+    vi.spyOn(apiModule.analyticsApi, 'overview').mockResolvedValue({
+      kpis: { avg_match_score: 78, interview_conversion_rate: 12, offer_rate: 5 },
+      match_distribution: [],
+      source_breakdown: [],
+      application_status_breakdown: [],
+      ai_usage: { total_calls: 2, total_tokens: 400, total_cost_usd: 0.001 },
+    });
+    vi.spyOn(apiModule.analyticsApi, 'skillGapsRoadmap').mockResolvedValue({
+      totalMatchedJobs: 20,
+      gaps: [
+        {
+          skill: 'Docker',
+          demandCount: 11,
+          demandPercent: 55,
+          avgJobScore: 81.2,
+          sampleJobs: [{ jobId: 'j1', title: 'SDE Intern', companyName: 'Plane', score: 84 }],
+        },
+      ],
+    });
+
+    render(
+      <MemoryRouter>
+        <AnalyticsPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(screen.getByText('Docker')).toBeInTheDocument());
+    expect(screen.getByText(/Plane: SDE Intern/i)).toBeInTheDocument();
   });
 });

@@ -6,13 +6,21 @@ import type {
   AIProviderStatus,
   CandidatePreferences,
   CandidateProfile,
+  FollowUpEmailDraft,
   GeneratedDocumentDto,
+  HrEmailQueueItem,
+  InterviewPrepItem,
   JobDto,
   JobMatchDto,
   JobSourceDto,
   ModelConfigDto,
   ParsedResumeData,
   ResumeDto,
+  ResumeStudioDraftDto,
+  ResumeTemplateId,
+  ResumeTemplateMeta,
+  SkillGapRoadmapItem,
+  StudioResumeData,
   SmtpSettingsMasked,
   TargetRoleProfile,
   User,
@@ -156,6 +164,25 @@ export const applicationsApi = {
       follow_up_days?: number;
     }
   ) => api.post<{ application: ApplicationDto; sentTo: string; attachmentFilename: string }>(`/applications/${id}/send-email`, payload).then((r) => r.data),
+  hrEmailQueue: (min_score = 0, limit = 40) =>
+    api
+      .get<{ items: HrEmailQueueItem[] }>('/applications/hr-email-queue', { params: { min_score, limit } })
+      .then((r) => r.data.items),
+  batchPrepareEmails: (job_ids: string[]) =>
+    api
+      .post<{ preparedCount: number; items: Array<{ jobId: string; applicationId: string; draft: ApplicationEmailDraft }> }>(
+        '/applications/batch-prepare-emails',
+        { job_ids }
+      )
+      .then((r) => r.data),
+  buildFollowUpDraft: (id: string) =>
+    api.post<{ draft: FollowUpEmailDraft }>(`/applications/${id}/follow-up-draft`, {}).then((r) => r.data.draft),
+  sendFollowUpEmail: (id: string, payload: { to: string; subject: string; body: string; user_confirmed: boolean }) =>
+    api.post<{ application: ApplicationDto; sentTo: string }>(`/applications/${id}/send-follow-up`, payload).then((r) => r.data),
+  generateInterviewPrep: (id: string) =>
+    api
+      .post<{ application: ApplicationDto; items: InterviewPrepItem[]; modelUsed: string }>(`/applications/${id}/interview-prep`, {})
+      .then((r) => r.data),
 };
 
 export const settingsApi = {
@@ -223,19 +250,33 @@ export const sourcesApi = {
       .get<{
         items: Array<{
           id: string;
+          watchlist_key?: string;
           name: string;
           region: string;
           state_hub?: string;
           connector_type: string;
           careers_url: string;
+          is_enabled: boolean;
+          is_custom: boolean;
         }>;
       }>('/sources/watchlist')
       .then((r) => r.data.items),
-  syncWatchlist: (entry_level_only = true, dev_only = true) =>
+  addWatchlist: (payload: {
+    name: string;
+    region?: string;
+    state_hub?: string;
+    connector_type: string;
+    careers_url?: string;
+    config?: Record<string, unknown>;
+  }) => api.post('/sources/watchlist', payload).then((r) => r.data.item),
+  toggleWatchlist: (id: string, is_enabled: boolean) =>
+    api.put(`/sources/watchlist/${id}/toggle`, { is_enabled }).then((r) => r.data.item),
+  deleteWatchlist: (id: string) => api.delete(`/sources/watchlist/${id}`).then((r) => r.data),
+  syncWatchlist: (entry_level_only = true, dev_only = true, max_experience_years: 1 | 2 = 1) =>
     api
       .post<{ companiesChecked: number; totalFetched: number; newJobsCreated: number; errors: Array<{ company: string; error: string }> }>(
         '/sources/sync-watchlist',
-        { entry_level_only, dev_only }
+        { entry_level_only, dev_only, max_experience_years }
       )
       .then((r) => r.data),
   create: (payload: Partial<JobSourceDto>) => api.post<{ source: JobSourceDto }>('/sources', payload).then((r) => r.data.source),
@@ -267,8 +308,36 @@ export const aiApi = {
   executionLogs: () => api.get('/ai/execution-logs').then((r) => r.data.items),
 };
 
+export const resumeStudioApi = {
+  templates: () => api.get<{ templates: ResumeTemplateMeta[] }>('/resume-studio/templates').then((r) => r.data.templates),
+  listDrafts: () => api.get<{ items: ResumeStudioDraftDto[] }>('/resume-studio/drafts').then((r) => r.data.items),
+  createDraft: (payload: { template_id: ResumeTemplateId; title?: string; target_job_id?: string | null }) =>
+    api.post<{ draft: ResumeStudioDraftDto }>('/resume-studio/drafts', payload).then((r) => r.data.draft),
+  updateDraft: (
+    id: string,
+    patch: { template_id?: ResumeTemplateId; title?: string; target_role?: string; resume_data?: StudioResumeData }
+  ) => api.put<{ draft: ResumeStudioDraftDto }>(`/resume-studio/drafts/${id}`, patch).then((r) => r.data.draft),
+  deleteDraft: (id: string) => api.delete(`/resume-studio/drafts/${id}`).then((r) => r.data),
+  downloadPdf: async (id: string, filename: string) => {
+    const res = await api.get(`/resume-studio/drafts/${id}/pdf`, { responseType: 'blob' });
+    triggerBlobDownload(res.data, filename);
+  },
+  saveAsResume: (id: string, set_primary = true) =>
+    api
+      .post<{ draft: ResumeStudioDraftDto; resume: ResumeDto }>(`/resume-studio/drafts/${id}/save-as-resume`, {
+        set_primary,
+      })
+      .then((r) => r.data),
+};
+
 export const analyticsApi = {
   overview: () => api.get<AnalyticsOverview>('/analytics/overview').then((r) => r.data),
+  skillGapsRoadmap: (limit = 15) =>
+    api
+      .get<{ totalMatchedJobs: number; gaps: SkillGapRoadmapItem[] }>('/analytics/skill-gaps-roadmap', {
+        params: { limit },
+      })
+      .then((r) => r.data),
   notifications: (unreadOnly = false) =>
     api.get('/analytics/notifications', { params: unreadOnly ? { unread: 'true' } : undefined }).then((r) => r.data.items),
   markRead: (id: string) => api.put(`/analytics/notifications/${id}/read`).then((r) => r.data),

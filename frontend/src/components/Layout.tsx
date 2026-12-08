@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   FileText,
   LayoutDashboard,
+  LayoutTemplate,
   LogOut,
   Menu,
   Plug,
@@ -22,6 +23,7 @@ import { useAuth } from '../contexts/AuthContext';
 const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/resumes', label: 'Resume Manager', icon: FileText },
+  { to: '/resume-studio', label: 'Resume Studio', icon: LayoutTemplate },
   { to: '/profile', label: 'Candidate Profile', icon: UserCheck },
   { to: '/jobs', label: 'Job Discovery', icon: Compass },
   { to: '/recommended', label: 'Recommended Jobs', icon: Sparkles },

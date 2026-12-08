@@ -1,4 +1,4 @@
-import { getDb } from '../database/client';
+import { getDb, parseJsonColumn } from '../database/client';
 
 export async function getAnalyticsOverview(userId: string) {
   const db = getDb();
@@ -120,4 +120,83 @@ export async function getAnalyticsOverview(userId: string) {
       total_cost_usd: Number(Number(aiCostStats?.total_cost_usd ?? 0).toFixed(4)),
     },
   };
+}
+
+export interface SkillGapRoadmapItem {
+  skill: string;
+  demandCount: number;
+  demandPercent: number;
+  avgJobScore: number;
+  sampleJobs: Array<{ jobId: string; title: string; companyName: string; score: number }>;
+}
+
+export async function getSkillGapsRoadmap(
+  userId: string,
+  limit = 15
+): Promise<{ totalMatchedJobs: number; gaps: SkillGapRoadmapItem[] }> {
+  const db = getDb();
+  const rows = await db.query<Record<string, unknown>>(
+    `SELECT j.id AS job_id, j.title, j.company_name, m.missing_skills,
+            COALESCE(m.manual_override_score, m.match_score, 0) AS score
+     FROM job_matches m
+     JOIN jobs j ON j.id = m.job_id
+     WHERE m.user_id = $1 AND j.is_deleted = $2 AND j.status = 'active'
+     ORDER BY score DESC
+     LIMIT 120`,
+    [userId, false]
+  );
+
+  if (rows.length === 0) {
+    return { totalMatchedJobs: 0, gaps: [] };
+  }
+
+  const map = new Map<
+    string,
+    {
+      display: string;
+      count: number;
+      scoreSum: number;
+      jobs: Array<{ jobId: string; title: string; companyName: string; score: number }>;
+    }
+  >();
+
+  for (const r of rows) {
+    const missing = parseJsonColumn<string[]>(r.missing_skills, []);
+    const score = Number(r.score ?? 0);
+    const jobInfo = {
+      jobId: String(r.job_id),
+      title: String(r.title),
+      companyName: String(r.company_name),
+      score,
+    };
+
+    const seenInJob = new Set<string>();
+    for (const rawSkill of missing) {
+      const clean = String(rawSkill || '').trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seenInJob.has(key)) continue;
+      seenInJob.add(key);
+
+      const entry = map.get(key) ?? { display: clean, count: 0, scoreSum: 0, jobs: [] };
+      entry.count++;
+      entry.scoreSum += score;
+      if (entry.jobs.length < 3) entry.jobs.push(jobInfo);
+      map.set(key, entry);
+    }
+  }
+
+  const total = rows.length;
+  const gaps: SkillGapRoadmapItem[] = Array.from(map.values())
+    .sort((a, b) => b.count - a.count || b.scoreSum - a.scoreSum)
+    .slice(0, limit)
+    .map((e) => ({
+      skill: e.display,
+      demandCount: e.count,
+      demandPercent: Number(((e.count / total) * 100).toFixed(1)),
+      avgJobScore: Number((e.scoreSum / e.count).toFixed(1)),
+      sampleJobs: e.jobs,
+    }));
+
+  return { totalMatchedJobs: total, gaps };
 }

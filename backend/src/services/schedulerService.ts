@@ -2,7 +2,13 @@ import cron, { type ScheduledTask } from 'node-cron';
 import { getEnv } from '../config/env';
 import { createLogger } from '../core/logger';
 import { getDb } from '../database/client';
-import { syncCompanyWatchlist, syncJobSource, verifyJobStatus } from './discoveryService';
+import {
+  expirePastDeadlineJobs,
+  pruneNonRemoteOutsideIndiaJobs,
+  syncCompanyWatchlist,
+  syncJobSource,
+  verifyJobStatus,
+} from './discoveryService';
 import { recalculateAllMatches } from './matchingService';
 import { createNotification } from './notificationService';
 
@@ -72,6 +78,10 @@ export async function runScheduledDiscoveryCycle(): Promise<{ syncedSources: num
         log.warn('Watchlist scan error', { userId: u.id, error: err instanceof Error ? err.message : String(err) });
       }
     }
+
+    // Expire vacancies whose closing deadline has passed & ensure geo/remote policy holds
+    await expirePastDeadlineJobs().catch(() => 0);
+    await pruneNonRemoteOutsideIndiaJobs().catch(() => 0);
 
     // Check due follow-up reminders
     const dueApps = await db.query<Record<string, unknown>>(

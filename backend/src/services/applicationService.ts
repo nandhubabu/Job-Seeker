@@ -1,5 +1,10 @@
 import { v4 as uuidv4 } from 'uuid';
-import { generateApplicationQuestionAnswers, type ApplicationQuestionAnswer } from '../ai/generator';
+import {
+  generateApplicationQuestionAnswers,
+  generateInterviewPrepPack,
+  type ApplicationQuestionAnswer,
+  type InterviewPrepItem,
+} from '../ai/generator';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../core/errors';
 import { getDb, parseBoolColumn, parseJsonColumn } from '../database/client';
 import { buildCandidateMatchContext } from './candidateService';
@@ -34,6 +39,8 @@ export interface ApplicationDto {
   resume_version_id: string | null;
   cover_letter_doc_id: string | null;
   prepared_answers: ApplicationQuestionAnswer[];
+  interview_prep: InterviewPrepItem[];
+  follow_up_draft: string;
   review_approved: boolean;
   approved_at: string | null;
   date_shortlisted: string | null;
@@ -73,6 +80,8 @@ function mapApplicationRow(row: Record<string, unknown>): ApplicationDto {
     resume_version_id: row.resume_version_id ? String(row.resume_version_id) : null,
     cover_letter_doc_id: row.cover_letter_doc_id ? String(row.cover_letter_doc_id) : null,
     prepared_answers: parseJsonColumn<ApplicationQuestionAnswer[]>(row.prepared_answers, []),
+    interview_prep: parseJsonColumn<InterviewPrepItem[]>(row.interview_prep, []),
+    follow_up_draft: String(row.follow_up_draft ?? ''),
     review_approved: parseBoolColumn(row.review_approved),
     approved_at: row.approved_at ? String(row.approved_at) : null,
     date_shortlisted: row.date_shortlisted ? String(row.date_shortlisted) : null,
@@ -208,6 +217,8 @@ export async function updateApplication(
     resume_version_id: string | null;
     cover_letter_doc_id: string | null;
     prepared_answers: ApplicationQuestionAnswer[];
+  interview_prep: InterviewPrepItem[];
+  follow_up_draft: string;
     assessment_date: string | null;
     interview_date: string | null;
     follow_up_date: string | null;
@@ -478,4 +489,54 @@ export async function submitApplication(
   });
 
   return getApplicationById(userId, applicationId);
+}
+
+export async function generateApplicationInterviewPrep(userId: string, applicationId: string) {
+  const db = getDb();
+  const app = await getApplicationById(userId, applicationId);
+  const job = await getJobById(userId, app.job_id);
+  const candidate = await buildCandidateMatchContext(userId);
+  const match = await matchJobForUser(userId, job.id);
+
+  const prep = await generateInterviewPrepPack(
+    userId,
+    candidate,
+    {
+      jobId: job.id,
+      companyName: job.company_name,
+      title: job.title,
+      description: job.description,
+      responsibilities: job.responsibilities,
+      requiredSkills: job.required_skills,
+      preferredSkills: job.preferred_skills,
+      experienceMinYears: job.experience_min_years,
+      experienceMaxYears: job.experience_max_years,
+      experienceRequirement: job.experience_requirement,
+      educationRequirement: job.education_requirement,
+      employmentType: job.employment_type,
+      workMode: job.work_mode,
+      location: job.location,
+      publishedAt: job.published_at,
+      discoveredAt: job.discovered_at,
+    },
+    match.matched_skills,
+    match.missing_skills
+  );
+
+  const nowIso = new Date().toISOString();
+  await db.execute(
+    `UPDATE applications SET interview_prep = $1, updated_at = $2 WHERE id = $3 AND user_id = $4`,
+    [prep.items, nowIso, applicationId, userId]
+  );
+
+  await addApplicationEvent(applicationId, 'interview_prep_generated', app.status, app.status, {
+    questionCount: prep.items.length,
+    modelUsed: prep.modelUsed,
+  });
+
+  return {
+    application: await getApplicationById(userId, applicationId),
+    items: prep.items,
+    modelUsed: prep.modelUsed,
+  };
 }

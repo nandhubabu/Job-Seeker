@@ -1,20 +1,27 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ErrorBanner, LoadingState, PageHeader } from '../components/Badges';
 import { analyticsApi, extractErrorMessage } from '../services/api';
-import type { AnalyticsOverview } from '../types/api';
+import type { AnalyticsOverview, SkillGapRoadmapItem } from '../types/api';
 
 const PIE_COLORS = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#64748b'];
 
 export function AnalyticsPage() {
   const [data, setData] = useState<AnalyticsOverview | null>(null);
+  const [roadmap, setRoadmap] = useState<{ totalMatchedJobs: number; gaps: SkillGapRoadmapItem[] }>({
+    totalMatchedJobs: 0,
+    gaps: [],
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    analyticsApi
-      .overview()
-      .then(setData)
+    Promise.all([analyticsApi.overview(), analyticsApi.skillGapsRoadmap(15).catch(() => ({ totalMatchedJobs: 0, gaps: [] }))])
+      .then(([ov, rm]) => {
+        setData(ov);
+        setRoadmap(rm);
+      })
       .catch((err) => setError(extractErrorMessage(err)))
       .finally(() => setLoading(false));
   }, []);
@@ -95,6 +102,58 @@ export function AnalyticsPage() {
             </div>
           )}
         </div>
+      </div>
+
+      <div className="mt-6 rounded-xl border border-slate-200 bg-white p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Top Missing Skills to Learn Next (Skills-Gap Roadmap)</h2>
+            <p className="text-xs text-slate-500">
+              Ranked by how often each missing skill appears across your top {roadmap.totalMatchedJobs} matched active jobs.
+            </p>
+          </div>
+        </div>
+
+        {roadmap.gaps.length === 0 ? (
+          <p className="text-sm text-slate-500">No missing skill gaps detected across matched active jobs yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 text-slate-500">
+                <tr>
+                  <th className="py-2 pr-4">Skill to Learn</th>
+                  <th className="py-2 pr-4">Jobs Asking</th>
+                  <th className="py-2 pr-4">Share</th>
+                  <th className="py-2 pr-4">Avg Match Score</th>
+                  <th className="py-2 pr-4">Sample Roles</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {roadmap.gaps.map((g) => (
+                  <tr key={g.skill}>
+                    <td className="py-2.5 pr-4 font-semibold text-slate-900">{g.skill}</td>
+                    <td className="py-2.5 pr-4">{g.demandCount}</td>
+                    <td className="py-2.5 pr-4">{g.demandPercent}%</td>
+                    <td className="py-2.5 pr-4">{g.avgJobScore}%</td>
+                    <td className="py-2.5 pr-4">
+                      <div className="flex flex-wrap gap-1.5">
+                        {g.sampleJobs.map((j) => (
+                          <Link
+                            key={j.jobId}
+                            to={`/jobs/${j.jobId}`}
+                            className="rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+                          >
+                            {j.companyName}: {j.title}
+                          </Link>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

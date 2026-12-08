@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { asyncHandler, requireAuth, type AuthenticatedRequest } from '../../middleware/auth';
-import { getAnalyticsOverview } from '../../services/analyticsService';
+import { getAnalyticsOverview, getSkillGapsRoadmap } from '../../services/analyticsService';
 import { listNotifications, markNotificationRead } from '../../services/notificationService';
 import { getSchedulerStatus, runScheduledDiscoveryCycle } from '../../services/schedulerService';
 
@@ -12,6 +12,15 @@ router.get(
   asyncHandler<AuthenticatedRequest>(async (req, res) => {
     const overview = await getAnalyticsOverview(req.userId);
     res.json(overview);
+  })
+);
+
+router.get(
+  '/skill-gaps-roadmap',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const limit = typeof req.query.limit === 'string' && req.query.limit ? Number(req.query.limit) : 15;
+    const roadmap = await getSkillGapsRoadmap(req.userId, Math.min(30, Math.max(1, limit)));
+    res.json(roadmap);
   })
 );
 
