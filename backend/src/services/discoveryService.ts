@@ -694,7 +694,7 @@ export async function seedDefaultJobSources(userId: string) {
     {
       name: 'Infopark Kochi / Kerala Jobs',
       connector_type: 'infopark',
-      base_url: 'https://infopark.in/companies/job-listing',
+      base_url: 'https://infopark.in/companies-job',
       config: { limit: 60 },
       schedule_interval: 'daily',
       is_enabled: true,

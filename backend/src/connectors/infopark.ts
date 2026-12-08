@@ -84,8 +84,8 @@ export class InfoparkConnector implements JobConnector {
 
     for (let page = 1; page <= maxPages; page++) {
       const url = page === 1
-        ? 'https://infopark.in/companies/job-listing'
-        : `https://infopark.in/companies/job-listing?page=${page}`;
+        ? 'https://infopark.in/companies-job'
+        : `https://infopark.in/companies-job?page=${page}`;
       const res = await fetchWithRetry(url, {
         headers: {
           Accept: 'text/html',
@@ -194,7 +194,7 @@ export class InfoparkConnector implements JobConnector {
         sourceName: 'infopark',
         sourceUrl: c.applyHref,
         applicationUrl: c.applyHref,
-        careerPageUrl: 'https://infopark.in/companies/job-listing',
+        careerPageUrl: 'https://infopark.in/companies-job',
         contactEmail: detail.contactEmail,
         rawPayload: { ...c, contactEmail: detail.contactEmail },
       };
