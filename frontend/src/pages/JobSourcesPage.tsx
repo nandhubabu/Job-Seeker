@@ -14,6 +14,7 @@ export function JobSourcesPage() {
   const [boardSlug, setBoardSlug] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [schedule, setSchedule] = useState('manual');
+  const [watchlistRegion, setWatchlistRegion] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -45,6 +46,7 @@ export function JobSourcesPage() {
       if (connectorType === 'greenhouse') config.boardToken = boardSlug;
       if (connectorType === 'lever') config.companySlug = boardSlug;
       if (connectorType === 'ashby') config.boardName = boardSlug;
+      if (connectorType === 'workable') config.accountSlug = boardSlug;
 
       await sourcesApi.create({
         name,
@@ -157,6 +159,8 @@ export function JobSourcesPage() {
         >
           <option value="infopark">Infopark Kochi / Kerala (Free)</option>
           <option value="technopark">Technopark Trivandrum (Free)</option>
+          <option value="cyberpark">UL CyberPark Kozhikode (Free)</option>
+          <option value="remoteok">RemoteOK Startup &amp; Tech API (Free)</option>
           <option value="himalayas">Himalayas Global Remote API (Free)</option>
           <option value="jobicy">Jobicy Global Remote Dev API (Free)</option>
           <option value="remotive">Remotive Remote Jobs API (Free)</option>
@@ -164,19 +168,20 @@ export function JobSourcesPage() {
           <option value="greenhouse">Greenhouse Board API</option>
           <option value="lever">Lever Postings API</option>
           <option value="ashby">Ashby Board API</option>
+          <option value="workable">Workable Board API</option>
           <option value="adzuna">Adzuna Jobs API (Requires Key)</option>
         </select>
         <input
           value={boardSlug}
           onChange={(e) => setBoardSlug(e.target.value)}
           placeholder={
-            ['remotive', 'arbeitnow', 'infopark', 'technopark', 'himalayas', 'jobicy'].includes(connectorType)
+            ['remotive', 'remoteok', 'arbeitnow', 'infopark', 'technopark', 'cyberpark', 'himalayas', 'jobicy'].includes(connectorType)
               ? 'Optional search / category'
               : connectorType === 'adzuna'
                 ? 'Country (e.g., in)'
                 : 'Board token / slug'
           }
-          required={!['adzuna', 'remotive', 'arbeitnow', 'infopark', 'technopark', 'himalayas', 'jobicy'].includes(connectorType)}
+          required={!['adzuna', 'remotive', 'remoteok', 'arbeitnow', 'infopark', 'technopark', 'cyberpark', 'himalayas', 'jobicy'].includes(connectorType)}
           className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
         />
         <select value={schedule} onChange={(e) => setSchedule(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
@@ -243,30 +248,52 @@ export function JobSourcesPage() {
 
       {watchlist.length > 0 && (
         <div className="mt-8 rounded-xl border border-slate-200 bg-white p-6">
-          <h2 className="mb-1 text-base font-semibold text-slate-900">
-            Internal Company Watchlist ({watchlist.length} Verified Sources)
-          </h2>
-          <p className="mb-4 text-xs text-slate-500">
-            Scanned periodically by the background scheduler and <code>npm run sync:companies</code> for new entry-level developer openings.
-          </p>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Internal Startup &amp; Company Watchlist ({watchlist.length} Verified Sources)
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Scanned periodically by the background scheduler and <code>npm run sync:companies</code> for new entry-level developer openings.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              {['', 'Small Startup', 'India Startup', 'Kerala IT Park', 'Global Remote'].map((reg) => (
+                <button
+                  key={reg || 'all'}
+                  type="button"
+                  onClick={() => setWatchlistRegion(reg)}
+                  className={`rounded-full px-3 py-1 font-medium ${
+                    watchlistRegion === reg
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {reg || `All (${watchlist.length})`}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {watchlist.map((w) => (
-              <a
-                key={w.id}
-                href={w.careers_url}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs hover:border-indigo-300"
-              >
-                <div>
-                  <div className="font-semibold text-slate-900">{w.name}</div>
-                  <div className="text-[11px] text-slate-500">{w.connector_type}</div>
-                </div>
-                <span className="rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
-                  {w.region}
-                </span>
-              </a>
-            ))}
+            {watchlist
+              .filter((w) => !watchlistRegion || w.region === watchlistRegion)
+              .map((w) => (
+                <a
+                  key={w.id}
+                  href={w.careers_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs hover:border-indigo-300"
+                >
+                  <div>
+                    <div className="font-semibold text-slate-900">{w.name}</div>
+                    <div className="text-[11px] text-slate-500">{w.connector_type}</div>
+                  </div>
+                  <span className="rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+                    {w.region}
+                  </span>
+                </a>
+              ))}
           </div>
         </div>
       )}

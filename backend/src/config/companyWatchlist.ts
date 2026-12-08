@@ -1,27 +1,267 @@
 export interface WatchlistCompany {
   id: string;
   name: string;
-  region: 'India Startup' | 'Kerala IT Park' | 'Global Remote';
+  region: 'Small Startup' | 'India Startup' | 'Kerala IT Park' | 'Global Remote';
   connector_type:
     | 'greenhouse'
     | 'lever'
     | 'ashby'
+    | 'workable'
     | 'infopark'
     | 'technopark'
+    | 'cyberpark'
     | 'himalayas'
     | 'jobicy'
     | 'remotive'
+    | 'remoteok'
     | 'arbeitnow';
   careers_url: string;
   config: Record<string, unknown>;
 }
 
 /**
- * Curated internal watchlist of Indian startups, Kerala IT parks, and global remote-first companies
- * using verified official public ATS APIs or robots.txt-permitted public job portals.
+ * Curated internal watchlist of Indian startups, small engineering companies, Kerala IT parks,
+ * and global remote-first startups using verified live ATS APIs (Greenhouse, Lever, Ashby, Workable)
+ * and official public IT park / startup job portals.
  */
 export const COMPANY_CAREER_WATCHLIST: WatchlistCompany[] = [
-  // --- Indian Startups & Product Companies ---
+  // --- Kerala IT Parks (Small & Mid-sized Regional IT Companies) ---
+  {
+    id: 'infopark-kerala',
+    name: 'Infopark (Kochi / Thrissur / Cherthala)',
+    region: 'Kerala IT Park',
+    connector_type: 'infopark',
+    careers_url: 'https://infopark.in/companies-job',
+    config: { limit: 60 },
+  },
+  {
+    id: 'technopark-tvm',
+    name: 'Technopark (Trivandrum)',
+    region: 'Kerala IT Park',
+    connector_type: 'technopark',
+    careers_url: 'https://technopark.in/job-search',
+    config: { limit: 40 },
+  },
+  {
+    id: 'ul-cyberpark-kozhikode',
+    name: 'UL CyberPark (Kozhikode / Calicut)',
+    region: 'Kerala IT Park',
+    connector_type: 'cyberpark',
+    careers_url: 'https://www.ulcyberpark.com/jobs',
+    config: { limit: 40 },
+  },
+
+  // --- Small Startups & Emerging Product Teams (India & Global) ---
+  {
+    id: 'genera',
+    name: 'Genera (Bengaluru AI Startup)',
+    region: 'Small Startup',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/genera',
+    config: { boardName: 'genera', companyName: 'Genera', limit: 25 },
+  },
+  {
+    id: 'virallens',
+    name: 'Virallens (Bengaluru AI Startup)',
+    region: 'Small Startup',
+    connector_type: 'workable',
+    careers_url: 'https://apply.workable.com/virallens',
+    config: { accountSlug: 'virallens', companyName: 'Virallens', limit: 25 },
+  },
+  {
+    id: 'zenara-health',
+    name: 'Zenara Health (Remote India)',
+    region: 'Small Startup',
+    connector_type: 'workable',
+    careers_url: 'https://apply.workable.com/zenara-health',
+    config: { accountSlug: 'zenara-health', companyName: 'Zenara Health', limit: 25 },
+  },
+  {
+    id: 'accurant',
+    name: 'Accurant International (Remote India)',
+    region: 'Small Startup',
+    connector_type: 'workable',
+    careers_url: 'https://apply.workable.com/accurant',
+    config: { accountSlug: 'accurant', companyName: 'Accurant International', limit: 25 },
+  },
+  {
+    id: 'avoca',
+    name: 'Avoca (Bengaluru AI Startup)',
+    region: 'Small Startup',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/avoca',
+    config: { boardName: 'avoca', companyName: 'Avoca', limit: 25 },
+  },
+  {
+    id: 'aiprise',
+    name: 'AiPrise (Bengaluru Fintech AI)',
+    region: 'Small Startup',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/aiprise',
+    config: { boardName: 'aiprise', companyName: 'AiPrise', limit: 30 },
+  },
+  {
+    id: 'enterpret',
+    name: 'Enterpret (AI Customer Intelligence)',
+    region: 'Small Startup',
+    connector_type: 'greenhouse',
+    careers_url: 'https://boards.greenhouse.io/enterpret',
+    config: { boardToken: 'enterpret', companyName: 'Enterpret', limit: 30 },
+  },
+  {
+    id: 'devrev',
+    name: 'DevRev',
+    region: 'Small Startup',
+    connector_type: 'greenhouse',
+    careers_url: 'https://boards.greenhouse.io/devrev',
+    config: { boardToken: 'devrev', companyName: 'DevRev', limit: 25 },
+  },
+  {
+    id: 'resend',
+    name: 'Resend (Developer Email Startup)',
+    region: 'Small Startup',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/resend',
+    config: { boardName: 'resend', companyName: 'Resend', limit: 25 },
+  },
+  {
+    id: 'inngest',
+    name: 'Inngest (Workflow Startup)',
+    region: 'Small Startup',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/inngest',
+    config: { boardName: 'inngest', companyName: 'Inngest', limit: 25 },
+  },
+  {
+    id: 'mintlify',
+    name: 'Mintlify (Developer Docs Startup)',
+    region: 'Small Startup',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/mintlify',
+    config: { boardName: 'mintlify', companyName: 'Mintlify', limit: 25 },
+  },
+  {
+    id: 'railway',
+    name: 'Railway (Cloud Infra Startup)',
+    region: 'Small Startup',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/railway',
+    config: { boardName: 'railway', companyName: 'Railway', limit: 25 },
+  },
+  {
+    id: 'neon',
+    name: 'Neon (Serverless Postgres)',
+    region: 'Small Startup',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/neon',
+    config: { boardName: 'neon', companyName: 'Neon', limit: 25 },
+  },
+  {
+    id: 'n1',
+    name: 'N1 (Remote Engineering Startup)',
+    region: 'Small Startup',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/N1',
+    config: { boardName: 'N1', companyName: 'N1', limit: 25 },
+  },
+
+  // --- Indian Growth Startups & Tech Companies ---
+  {
+    id: 'plane',
+    name: 'Plane (Bengaluru Open-Source Dev)',
+    region: 'India Startup',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/plane',
+    config: { boardName: 'plane', companyName: 'Plane', limit: 40 },
+  },
+  {
+    id: 'composio',
+    name: 'Composio (AI Agent Platform)',
+    region: 'India Startup',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/composio',
+    config: { boardName: 'composio', companyName: 'Composio', limit: 40 },
+  },
+  {
+    id: 'sarvam',
+    name: 'Sarvam AI (Bengaluru AI)',
+    region: 'India Startup',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/sarvam',
+    config: { boardName: 'sarvam', companyName: 'Sarvam AI', limit: 50 },
+  },
+  {
+    id: 'fampay',
+    name: 'FamPay (Bengaluru Fintech)',
+    region: 'India Startup',
+    connector_type: 'lever',
+    careers_url: 'https://jobs.lever.co/fampay',
+    config: { companySlug: 'fampay', companyName: 'FamPay', limit: 30 },
+  },
+  {
+    id: 'zeta',
+    name: 'Zeta (Bengaluru Fintech)',
+    region: 'India Startup',
+    connector_type: 'lever',
+    careers_url: 'https://jobs.lever.co/zeta',
+    config: { companySlug: 'zeta', companyName: 'Zeta', limit: 40 },
+  },
+  {
+    id: 'pocketfm',
+    name: 'Pocket FM',
+    region: 'India Startup',
+    connector_type: 'lever',
+    careers_url: 'https://jobs.lever.co/pocketfm',
+    config: { companySlug: 'pocketfm', companyName: 'Pocket FM', limit: 30 },
+  },
+  {
+    id: 'fortanix',
+    name: 'Fortanix (Bengaluru Security)',
+    region: 'India Startup',
+    connector_type: 'workable',
+    careers_url: 'https://apply.workable.com/fortanix',
+    config: { accountSlug: 'fortanix', companyName: 'Fortanix', limit: 30 },
+  },
+  {
+    id: 'apna',
+    name: 'Apna (Bengaluru Hiring Tech)',
+    region: 'India Startup',
+    connector_type: 'workable',
+    careers_url: 'https://apply.workable.com/apna',
+    config: { accountSlug: 'apna', companyName: 'Apna', limit: 40 },
+  },
+  {
+    id: 'youtrip',
+    name: 'YouTrip (Bengaluru / SG Fintech)',
+    region: 'India Startup',
+    connector_type: 'workable',
+    careers_url: 'https://apply.workable.com/youtrip',
+    config: { accountSlug: 'youtrip', companyName: 'YouTrip', limit: 40 },
+  },
+  {
+    id: 'ethoslife',
+    name: 'Ethos Life (Bengaluru)',
+    region: 'India Startup',
+    connector_type: 'greenhouse',
+    careers_url: 'https://boards.greenhouse.io/ethoslife',
+    config: { boardToken: 'ethoslife', companyName: 'Ethos Life', limit: 40 },
+  },
+  {
+    id: 'cleo',
+    name: 'Cleo (Bengaluru)',
+    region: 'India Startup',
+    connector_type: 'greenhouse',
+    careers_url: 'https://boards.greenhouse.io/cleo',
+    config: { boardToken: 'cleo', companyName: 'Cleo', limit: 30 },
+  },
+  {
+    id: '6sense',
+    name: '6sense (Bengaluru)',
+    region: 'India Startup',
+    connector_type: 'greenhouse',
+    careers_url: 'https://boards.greenhouse.io/6sense',
+    config: { boardToken: '6sense', companyName: '6sense', limit: 40 },
+  },
   {
     id: 'razorpay',
     name: 'Razorpay',
@@ -55,32 +295,14 @@ export const COMPANY_CAREER_WATCHLIST: WatchlistCompany[] = [
     config: { companySlug: 'meesho', companyName: 'Meesho', limit: 30 },
   },
 
-  // --- Kerala IT Parks ---
-  {
-    id: 'infopark-kerala',
-    name: 'Infopark (Kochi / Thrissur / Cherthala)',
-    region: 'Kerala IT Park',
-    connector_type: 'infopark',
-    careers_url: 'https://infopark.in/companies-job',
-    config: { limit: 60 },
-  },
-  {
-    id: 'technopark-tvm',
-    name: 'Technopark (Trivandrum)',
-    region: 'Kerala IT Park',
-    connector_type: 'technopark',
-    careers_url: 'https://technopark.in/job-search',
-    config: { limit: 30 },
-  },
-
-  // --- Global Remote-First Engineering Startups & Companies ---
+  // --- Global Remote-First Startups & Developer Platforms ---
   {
     id: 'supabase',
     name: 'Supabase',
     region: 'Global Remote',
     connector_type: 'ashby',
     careers_url: 'https://jobs.ashbyhq.com/supabase',
-    config: { boardName: 'supabase', companyName: 'Supabase', limit: 30 },
+    config: { boardName: 'supabase', companyName: 'Supabase', limit: 40 },
   },
   {
     id: 'posthog',
@@ -97,6 +319,54 @@ export const COMPANY_CAREER_WATCHLIST: WatchlistCompany[] = [
     connector_type: 'ashby',
     careers_url: 'https://jobs.ashbyhq.com/linear',
     config: { boardName: 'linear', companyName: 'Linear', limit: 30 },
+  },
+  {
+    id: 'render',
+    name: 'Render',
+    region: 'Global Remote',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/render',
+    config: { boardName: 'render', companyName: 'Render', limit: 40 },
+  },
+  {
+    id: 'replit',
+    name: 'Replit',
+    region: 'Global Remote',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/replit',
+    config: { boardName: 'replit', companyName: 'Replit', limit: 40 },
+  },
+  {
+    id: 'modal',
+    name: 'Modal',
+    region: 'Global Remote',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/modal',
+    config: { boardName: 'modal', companyName: 'Modal', limit: 40 },
+  },
+  {
+    id: 'quora',
+    name: 'Quora (Remote New Grad)',
+    region: 'Global Remote',
+    connector_type: 'ashby',
+    careers_url: 'https://jobs.ashbyhq.com/quora',
+    config: { boardName: 'quora', companyName: 'Quora', limit: 25 },
+  },
+  {
+    id: 'vercel',
+    name: 'Vercel',
+    region: 'Global Remote',
+    connector_type: 'greenhouse',
+    careers_url: 'https://boards.greenhouse.io/vercel',
+    config: { boardToken: 'vercel', companyName: 'Vercel', limit: 40 },
+  },
+  {
+    id: 'togetherai',
+    name: 'Together AI',
+    region: 'Global Remote',
+    connector_type: 'greenhouse',
+    careers_url: 'https://boards.greenhouse.io/togetherai',
+    config: { boardToken: 'togetherai', companyName: 'Together AI', limit: 40 },
   },
   {
     id: 'gitlab',
@@ -122,16 +392,16 @@ export const COMPANY_CAREER_WATCHLIST: WatchlistCompany[] = [
     careers_url: 'https://boards.greenhouse.io/cloudflare',
     config: { boardToken: 'cloudflare', companyName: 'Cloudflare', limit: 30 },
   },
-  {
-    id: 'figma',
-    name: 'Figma',
-    region: 'Global Remote',
-    connector_type: 'greenhouse',
-    careers_url: 'https://boards.greenhouse.io/figma',
-    config: { boardToken: 'figma', companyName: 'Figma', limit: 30 },
-  },
 
-  // --- Global Remote Tech Job Feeds ---
+  // --- Remote & Startup Tech Job Platforms ---
+  {
+    id: 'remoteok-dev',
+    name: 'RemoteOK Startup & Tech',
+    region: 'Global Remote',
+    connector_type: 'remoteok',
+    careers_url: 'https://remoteok.com',
+    config: { limit: 50 },
+  },
   {
     id: 'remotive-dev',
     name: 'Remotive Remote Software Dev',

@@ -3,26 +3,32 @@ import { AdzunaConnector } from './adzuna';
 import { ArbeitnowConnector } from './arbeitnow';
 import { AshbyConnector } from './ashby';
 import { type JobConnector } from './base';
+import { CyberparkConnector } from './cyberpark';
 import { GreenhouseConnector } from './greenhouse';
 import { HimalayasConnector } from './himalayas';
 import { InfoparkConnector } from './infopark';
 import { JobicyConnector } from './jobicy';
 import { LeverConnector } from './lever';
+import { RemoteOKConnector } from './remoteok';
 import { RemotiveConnector } from './remotive';
 import { TechnoparkConnector } from './technopark';
 import { UrlImporterConnector } from './urlImporter';
+import { WorkableConnector } from './workable';
 
 const CONNECTORS: Record<string, JobConnector> = {
   greenhouse: new GreenhouseConnector(),
   lever: new LeverConnector(),
   ashby: new AshbyConnector(),
+  workable: new WorkableConnector(),
   adzuna: new AdzunaConnector(),
   remotive: new RemotiveConnector(),
+  remoteok: new RemoteOKConnector(),
   arbeitnow: new ArbeitnowConnector(),
   himalayas: new HimalayasConnector(),
   jobicy: new JobicyConnector(),
   technopark: new TechnoparkConnector(),
   infopark: new InfoparkConnector(),
+  cyberpark: new CyberparkConnector(),
   url_import: new UrlImporterConnector(),
 };
 
@@ -60,6 +66,12 @@ export function listSupportedConnectorTypes(): Array<{
       configFields: ['boardName', 'companyName'],
     },
     {
+      type: 'workable',
+      name: 'Workable Public Company Board API',
+      requiresCredentials: false,
+      configFields: ['accountSlug', 'companyName'],
+    },
+    {
       type: 'adzuna',
       name: 'Adzuna Jobs API',
       requiresCredentials: true,
@@ -70,6 +82,12 @@ export function listSupportedConnectorTypes(): Array<{
       name: 'Remotive Remote Tech Jobs API',
       requiresCredentials: false,
       configFields: ['category', 'limit'],
+    },
+    {
+      type: 'remoteok',
+      name: 'RemoteOK Startup & Tech Jobs API',
+      requiresCredentials: false,
+      configFields: ['limit'],
     },
     {
       type: 'arbeitnow',
@@ -98,6 +116,12 @@ export function listSupportedConnectorTypes(): Array<{
     {
       type: 'infopark',
       name: 'Infopark Kochi / Kerala Official Jobs',
+      requiresCredentials: false,
+      configFields: ['limit'],
+    },
+    {
+      type: 'cyberpark',
+      name: 'UL CyberPark Kozhikode Official Jobs',
       requiresCredentials: false,
       configFields: ['limit'],
     },

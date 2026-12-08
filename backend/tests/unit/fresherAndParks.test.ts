@@ -5,7 +5,9 @@ import { stripHtml } from '../../src/connectors/base';
 import { HimalayasConnector } from '../../src/connectors/himalayas';
 import { InfoparkConnector } from '../../src/connectors/infopark';
 import { JobicyConnector } from '../../src/connectors/jobicy';
+import { RemoteOKConnector } from '../../src/connectors/remoteok';
 import { TechnoparkConnector } from '../../src/connectors/technopark';
+import { WorkableConnector } from '../../src/connectors/workable';
 import { createDatabaseClient, setDbForTesting } from '../../src/database/client';
 import { approveApplicationForSubmission, createApplication } from '../../src/services/applicationService';
 import { registerUser } from '../../src/services/authService';
@@ -242,8 +244,46 @@ describe('Unit: Kerala IT Park Connectors, Fresher/Dev Filters & Email Applicati
     expect(jobicy.workMode).toBe('remote');
     expect(jobicy.sourceName).toBe('jobicy');
 
+    expect(COMPANY_CAREER_WATCHLIST.length).toBeGreaterThanOrEqual(45);
+    expect(COMPANY_CAREER_WATCHLIST.some((c) => c.region === 'Small Startup')).toBe(true);
     expect(COMPANY_CAREER_WATCHLIST.some((c) => c.region === 'India Startup')).toBe(true);
     expect(COMPANY_CAREER_WATCHLIST.some((c) => c.region === 'Global Remote')).toBe(true);
     expect(COMPANY_CAREER_WATCHLIST.some((c) => c.region === 'Kerala IT Park')).toBe(true);
+    expect(COMPANY_CAREER_WATCHLIST.some((c) => c.connector_type === 'workable')).toBe(true);
+    expect(COMPANY_CAREER_WATCHLIST.some((c) => c.connector_type === 'cyberpark')).toBe(true);
+    expect(COMPANY_CAREER_WATCHLIST.some((c) => c.connector_type === 'remoteok')).toBe(true);
+
+    const workable = new WorkableConnector().normalize(
+      {
+        shortcode: 'WK-101',
+        title: 'Junior Full Stack Engineer',
+        telecommuting: false,
+        city: 'Bengaluru',
+        state: 'Karnataka',
+        country: 'India',
+        description: '<p>Build Node.js &amp; React web apps</p>',
+        url: 'https://apply.workable.com/j/WK-101',
+        application_url: 'https://apply.workable.com/j/WK-101/apply',
+      },
+      'virallens',
+      'Virallens'
+    );
+    expect(workable.companyName).toBe('Virallens');
+    expect(workable.location).toContain('Bengaluru');
+    expect(workable.description).toContain('Build Node.js & React web apps');
+
+    const rok = new RemoteOKConnector().normalize({
+      id: 'rok-42',
+      company: 'SmallCloud AI',
+      position: 'Junior Python Engineer',
+      tags: ['python', 'fastapi'],
+      description: '<p>Entry-level API development</p>',
+      salary_min: 45000,
+      salary_max: 65000,
+      apply_url: 'https://remoteok.com/l/rok-42',
+    });
+    expect(rok.sourceName).toBe('remoteok');
+    expect(rok.workMode).toBe('remote');
+    expect(rok.salaryText).toBe('$45000-$65000');
   });
 });

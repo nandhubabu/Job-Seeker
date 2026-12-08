@@ -859,7 +859,8 @@ export async function syncCompanyWatchlist(
       }
 
       const connector = getConnector(company.connector_type);
-      const items = await connector.discoverJobs({ limit: 20 }, company.config);
+      const companyLimit = Number(company.config.limit) || 35;
+      const items = await connector.discoverJobs({ limit: companyLimit }, company.config);
       totalFetched += items.length;
       let companyCreated = 0;
 
