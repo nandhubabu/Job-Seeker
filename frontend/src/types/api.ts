@@ -194,6 +194,7 @@ export interface JobDto {
   primary_source: string;
   source_url: string;
   application_url: string;
+  contact_email?: string;
   status: string;
   triage_status: string;
   is_synthetic: boolean;
@@ -334,4 +335,30 @@ export interface AnalyticsOverview {
   source_breakdown: Array<{ source: string; total_jobs: number; avg_score: number }>;
   application_status_breakdown: Array<{ status: string; count: number }>;
   ai_usage: { total_calls: number; total_tokens: number; total_cost_usd: number };
+}
+
+export interface SmtpSettingsMasked {
+  configured: boolean;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_secure: boolean;
+  smtp_user: string;
+  masked_pass: string;
+  from_name: string;
+  from_email: string;
+}
+
+export interface ApplicationEmailDraft {
+  applicationId: string;
+  jobId: string;
+  companyName: string;
+  jobTitle: string;
+  to: string;
+  subject: string;
+  body: string;
+  attachmentFilename: string;
+  attachmentType: 'uploaded_resume' | 'tailored_resume';
+  attachmentAvailable: boolean;
+  mailtoUrl: string;
+  gmailComposeUrl: string;
 }

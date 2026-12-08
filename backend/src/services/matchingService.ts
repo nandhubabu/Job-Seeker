@@ -3,7 +3,7 @@ import { computeHybridJobMatch } from '../ai/matcher';
 import { NotFoundError } from '../core/errors';
 import { getDb, parseJsonColumn } from '../database/client';
 import { buildCandidateMatchContext } from './candidateService';
-import { getJobById, isFresherJob } from './discoveryService';
+import { getJobById, isFresherJob, isSoftwareDeveloperJob } from './discoveryService';
 import { createNotification } from './notificationService';
 
 export interface JobMatchDto {
@@ -218,7 +218,7 @@ export async function recalculateAllMatches(userId: string): Promise<{ processed
 
 export async function listMatches(
   userId: string,
-  filters: { min_score?: number; category?: string; eligibility?: string; fresher_only?: boolean } = {}
+  filters: { min_score?: number; category?: string; eligibility?: string; fresher_only?: boolean; dev_only?: boolean } = {}
 ): Promise<JobMatchDto[]> {
   const db = getDb();
   const conds = ['m.user_id = $1', 'j.is_deleted = $2'];
@@ -239,7 +239,8 @@ export async function listMatches(
 
   const rows = await db.query<Record<string, unknown>>(
     `SELECT m.*, j.title AS job_title, j.company_name, j.location, j.work_mode, j.application_url,
-            j.description AS job_description, j.experience_min_years, j.experience_requirement, j.employment_type
+            j.description AS job_description, j.required_skills AS job_required_skills,
+            j.experience_min_years, j.experience_requirement, j.employment_type
      FROM job_matches m
      JOIN jobs j ON j.id = m.job_id
      WHERE ${conds.join(' AND ')}
@@ -247,20 +248,30 @@ export async function listMatches(
     params
   );
 
-  const filtered = filters.fresher_only
-    ? rows.filter((r) =>
-        isFresherJob({
-          title: String(r.job_title ?? ''),
-          description: String(r.job_description ?? ''),
-          experience_min_years:
-            r.experience_min_years !== null && r.experience_min_years !== undefined
-              ? Number(r.experience_min_years)
-              : null,
-          experience_requirement: String(r.experience_requirement ?? ''),
-          employment_type: String(r.employment_type ?? ''),
-        })
-      )
-    : rows;
+  let filtered = rows;
+  if (filters.fresher_only) {
+    filtered = filtered.filter((r) =>
+      isFresherJob({
+        title: String(r.job_title ?? ''),
+        description: String(r.job_description ?? ''),
+        experience_min_years:
+          r.experience_min_years !== null && r.experience_min_years !== undefined
+            ? Number(r.experience_min_years)
+            : null,
+        experience_requirement: String(r.experience_requirement ?? ''),
+        employment_type: String(r.employment_type ?? ''),
+      })
+    );
+  }
+  if (filters.dev_only) {
+    filtered = filtered.filter((r) =>
+      isSoftwareDeveloperJob({
+        title: String(r.job_title ?? ''),
+        description: String(r.job_description ?? ''),
+        required_skills: parseJsonColumn<string[]>(r.job_required_skills, []),
+      })
+    );
+  }
 
   return filtered.map(mapMatchRow);
 }

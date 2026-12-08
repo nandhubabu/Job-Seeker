@@ -20,6 +20,7 @@ export function JobDiscoveryPage() {
   const [sourceFilter, setSourceFilter] = useState('');
   const [minScore, setMinScore] = useState('');
   const [fresherOnly, setFresherOnly] = useState(true);
+  const [devOnly, setDevOnly] = useState(true);
   const [sortBy, setSortBy] = useState('highest_match');
   const [importUrl, setImportUrl] = useState('');
   const [showManual, setShowManual] = useState(false);
@@ -38,6 +39,7 @@ export function JobDiscoveryPage() {
         source: sourceFilter || undefined,
         min_score: minScore || undefined,
         fresher_only: fresherOnly ? 'true' : undefined,
+        dev_only: devOnly ? 'true' : undefined,
         sort_by: sortBy,
       });
       setJobs(res.items);
@@ -50,7 +52,7 @@ export function JobDiscoveryPage() {
 
   useEffect(() => {
     void load();
-  }, [sortBy, workMode, sourceFilter, fresherOnly]);
+  }, [sortBy, workMode, sourceFilter, fresherOnly, devOnly]);
 
   const handleDiscover = async () => {
     setBusy(true);
@@ -231,15 +233,26 @@ export function JobDiscoveryPage() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 lg:col-span-6">
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800">
-            <input
-              type="checkbox"
-              checked={fresherOnly}
-              onChange={(e) => setFresherOnly(e.target.checked)}
-              className="rounded border-indigo-300 text-indigo-600"
-            />
-            Fresher / Entry-Level Jobs Only (0–1 yrs, Trainee, Intern)
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800">
+              <input
+                type="checkbox"
+                checked={fresherOnly}
+                onChange={(e) => setFresherOnly(e.target.checked)}
+                className="rounded border-indigo-300 text-indigo-600"
+              />
+              Fresher Only (0–1 yrs)
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+              <input
+                type="checkbox"
+                checked={devOnly}
+                onChange={(e) => setDevOnly(e.target.checked)}
+                className="rounded border-emerald-300 text-emerald-600"
+              />
+              Software / Dev Roles Only (No BD/Sales/HR)
+            </label>
+          </div>
           <form onSubmit={handleImportUrl} className="flex flex-1 gap-2">
             <div className="flex flex-1 items-center gap-2 rounded-lg border border-slate-300 px-3 py-1.5">
               <Link2 className="h-4 w-4 text-slate-400" />
@@ -287,6 +300,11 @@ export function JobDiscoveryPage() {
                   <StatusBadge status={job.work_mode} />
                   <StatusBadge status={job.application_status || job.status} />
                   <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{job.primary_source}</span>
+                  {job.contact_email && (
+                    <span className="rounded bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                      HR: {job.contact_email}
+                    </span>
+                  )}
                 </div>
 
                 {(job.matched_skills?.length || job.required_skills.length) > 0 && (

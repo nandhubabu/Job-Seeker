@@ -36,6 +36,7 @@ export interface NormalizedJobPayload {
   sourceUrl: string;
   applicationUrl: string;
   careerPageUrl: string;
+  contactEmail?: string;
   rawPayload: Record<string, unknown>;
 }
 

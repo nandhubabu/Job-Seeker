@@ -114,15 +114,22 @@ class SqliteClient implements DatabaseClient {
   }
 
   async migrate(): Promise<void> {
+    await this.execScript(
+      `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')));`
+    );
+    const appliedRows = await this.query<{ version: string }>(`SELECT version FROM schema_migrations`);
+    const applied = new Set(appliedRows.map((r) => r.version));
+
     const migDir = path.resolve(__dirname, '../../migrations');
     const files = fs
       .readdirSync(migDir)
       .filter((f) => f.endsWith('_sqlite.sql'))
       .sort();
     for (const file of files) {
+      const version = file.replace(/_sqlite\.sql$/, '');
+      if (applied.has(version)) continue;
       const sql = fs.readFileSync(path.join(migDir, file), 'utf-8');
       await this.execScript(sql);
-      const version = file.replace(/_sqlite\.sql$/, '');
       await this.execute(
         `INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
         [version]
@@ -178,15 +185,22 @@ class PostgresQueryWrapper implements DatabaseClient {
   }
 
   async migrate(): Promise<void> {
+    await this.execScript(
+      `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW());`
+    );
+    const appliedRows = await this.query<{ version: string }>(`SELECT version FROM schema_migrations`);
+    const applied = new Set(appliedRows.map((r) => r.version));
+
     const migDir = path.resolve(__dirname, '../../migrations');
     const files = fs
       .readdirSync(migDir)
       .filter((f) => f.endsWith('_postgres.sql'))
       .sort();
     for (const file of files) {
+      const version = file.replace(/_postgres\.sql$/, '');
+      if (applied.has(version)) continue;
       const sql = fs.readFileSync(path.join(migDir, file), 'utf-8');
       await this.execScript(sql);
-      const version = file.replace(/_postgres\.sql$/, '');
       await this.execute(
         `INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
         [version]

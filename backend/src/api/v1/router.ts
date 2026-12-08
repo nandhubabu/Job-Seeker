@@ -9,6 +9,7 @@ import exportsRouter from './exports';
 import jobsRouter from './jobs';
 import matchesRouter from './matches';
 import resumesRouter from './resumes';
+import settingsRouter from './settings';
 import sourcesRouter from './sources';
 
 const v1Router = Router();
@@ -24,5 +25,6 @@ v1Router.use('/export', exportsRouter);
 v1Router.use('/sources', sourcesRouter);
 v1Router.use('/ai', aiRouter);
 v1Router.use('/analytics', analyticsRouter);
+v1Router.use('/settings', settingsRouter);
 
 export default v1Router;

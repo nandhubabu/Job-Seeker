@@ -33,6 +33,7 @@ router.get(
       min_score: typeof q.min_score === 'string' && q.min_score ? Number(q.min_score) : undefined,
       eligibility: typeof q.eligibility === 'string' ? q.eligibility : undefined,
       fresher_only: q.fresher_only === 'true',
+      dev_only: q.dev_only === 'true',
       sort_by: typeof q.sort_by === 'string' ? q.sort_by : undefined,
       limit: typeof q.limit === 'string' ? Number(q.limit) : undefined,
       offset: typeof q.offset === 'string' ? Number(q.offset) : undefined,
@@ -109,6 +110,7 @@ const searchSchema = z.object({
   min_score: z.number().optional(),
   eligibility: z.string().optional(),
   fresher_only: z.boolean().optional(),
+  dev_only: z.boolean().optional(),
   sort_by: z.string().optional(),
 });
 

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, ExternalLink, Send, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Mail, Send, ShieldCheck } from 'lucide-react';
 import { EmptyState, ErrorBanner, LoadingState, MatchScoreBadge, PageHeader, StatusBadge } from '../components/Badges';
 import { applicationsApi, extractErrorMessage } from '../services/api';
-import type { ApplicationDto } from '../types/api';
+import type { ApplicationDto, ApplicationEmailDraft } from '../types/api';
 
 const STATUS_OPTIONS = [
   'New',
@@ -21,6 +21,8 @@ const STATUS_OPTIONS = [
 export function ApplicationTrackerPage() {
   const [apps, setApps] = useState<ApplicationDto[]>([]);
   const [selected, setSelected] = useState<ApplicationDto | null>(null);
+  const [emailDraft, setEmailDraft] = useState<ApplicationEmailDraft | null>(null);
+  const [attachmentType, setAttachmentType] = useState<'uploaded_resume' | 'tailored_resume'>('uploaded_resume');
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -38,6 +40,7 @@ export function ApplicationTrackerPage() {
       } else {
         setSelected(null);
       }
+      setEmailDraft(null);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -90,6 +93,54 @@ export function ApplicationTrackerPage() {
     }
   };
 
+  const handleBuildEmailDraft = async (nextAttachmentType?: 'uploaded_resume' | 'tailored_resume') => {
+    if (!selected) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const typeToUse = nextAttachmentType ?? attachmentType;
+      const draft = await applicationsApi.buildEmailDraft(selected.id, { attachment_type: typeToUse });
+      setEmailDraft(draft);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSendEmailDirectly = async () => {
+    if (!selected || !emailDraft) return;
+    if (!emailDraft.to.trim()) {
+      setError('Please enter a valid HR recipient email address before sending.');
+      return;
+    }
+    const confirmed = window.confirm(
+      `Confirm sending application email directly?\n\nTo: ${emailDraft.to}\nSubject: ${emailDraft.subject}\nAttachment: ${emailDraft.attachmentFilename}\n\nClick OK to send via your configured SMTP account.`
+    );
+    if (!confirmed) return;
+
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await applicationsApi.sendEmail(selected.id, {
+        to: emailDraft.to,
+        subject: emailDraft.subject,
+        body: emailDraft.body,
+        attachment_type: attachmentType,
+        user_confirmed: true,
+        follow_up_days: 7,
+      });
+      setMessage(`Email sent to ${res.sentTo} with attachment '${res.attachmentFilename}'. Application marked Applied.`);
+      setEmailDraft(null);
+      await load(res.application.id);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSaveNotes = async () => {
     if (!selected) return;
     setBusy(true);
@@ -112,11 +163,18 @@ export function ApplicationTrackerPage() {
     }
   };
 
+  const dynamicMailto = emailDraft
+    ? `mailto:${encodeURIComponent(emailDraft.to)}?subject=${encodeURIComponent(emailDraft.subject)}&body=${encodeURIComponent(emailDraft.body)}`
+    : '#';
+  const dynamicGmail = emailDraft
+    ? `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(emailDraft.to)}&su=${encodeURIComponent(emailDraft.subject)}&body=${encodeURIComponent(emailDraft.body)}`
+    : '#';
+
   return (
     <div>
       <PageHeader
         title="Application Tracker"
-        subtitle="Human-approved submission gate, lifecycle tracking, follow-up dates, and auditable timelines."
+        subtitle="Human-approved submission gate, HR email drafting/sending with resume attachment, and auditable timelines."
         actions={
           <select
             value={statusFilter}
@@ -205,6 +263,14 @@ export function ApplicationTrackerPage() {
                       <CheckCircle2 className="h-4 w-4" /> Review & Approve
                     </button>
                   )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleBuildEmailDraft()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-600 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                  >
+                    <Mail className="h-4 w-4" /> Draft HR Email
+                  </button>
                   {selected.status !== 'Applied' && (
                     <button
                       type="button"
@@ -217,6 +283,93 @@ export function ApplicationTrackerPage() {
                   )}
                 </div>
               </div>
+
+              {emailDraft && (
+                <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                      <Mail className="h-4 w-4 text-indigo-600" /> HR Application Email Preview
+                    </h3>
+                    <span className="text-xs font-medium text-slate-600">
+                      Attachment: <strong className="text-slate-900">{emailDraft.attachmentFilename}</strong>
+                    </span>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">To (HR Email)</label>
+                      <input
+                        type="email"
+                        value={emailDraft.to}
+                        onChange={(e) => setEmailDraft({ ...emailDraft, to: e.target.value })}
+                        placeholder="hr@company.com"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">Resume Attachment</label>
+                      <select
+                        value={attachmentType}
+                        onChange={(e) => {
+                          const next = e.target.value as 'uploaded_resume' | 'tailored_resume';
+                          setAttachmentType(next);
+                          void handleBuildEmailDraft(next);
+                        }}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                      >
+                        <option value="uploaded_resume">Original Uploaded Resume (PDF/DOCX)</option>
+                        <option value="tailored_resume">Tailored Role Resume (DOCX)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">Subject</label>
+                      <input
+                        value={emailDraft.subject}
+                        onChange={(e) => setEmailDraft({ ...emailDraft, subject: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">Cover Letter / Email Body</label>
+                    <textarea
+                      rows={8}
+                      value={emailDraft.body}
+                      onChange={(e) => setEmailDraft({ ...emailDraft, body: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white p-3 text-xs leading-relaxed"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={dynamicGmail}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Open in Gmail <ExternalLink className="h-3 w-3" />
+                    </a>
+                    <a
+                      href={dynamicMailto}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Open in Mail App (mailto:)
+                    </a>
+                    {selected.status !== 'Applied' && (
+                      <button
+                        type="button"
+                        disabled={busy || !selected.review_approved}
+                        onClick={handleSendEmailDirectly}
+                        className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        {selected.review_approved ? 'Send Email Directly via SMTP' : 'Approve Above First to Send via SMTP'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>

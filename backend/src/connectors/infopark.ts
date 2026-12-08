@@ -20,10 +20,66 @@ function parseInfoparkDate(raw: string): string | null {
 export class InfoparkConnector implements JobConnector {
   public readonly connectorType = 'infopark';
 
+  private async fetchInfoparkDetail(detailUrl: string): Promise<{ fullDescription: string; contactEmail: string }> {
+    try {
+      const res = await fetchWithRetry(
+        detailUrl,
+        { headers: { Accept: 'text/html', 'User-Agent': 'Mozilla/5.0' } },
+        1
+      );
+      if (!res.ok) return { fullDescription: '', contactEmail: '' };
+      const html = await res.text();
+      const $ = cheerio.load(html);
+
+      const emails: string[] = [];
+      $('a[href^="mailto:"]').each((_i, el) => {
+        const href = ($(el).attr('href') || '').replace(/^mailto:/i, '').split('?')[0].trim();
+        if (href && !/@infopark\.in$/i.test(href)) {
+          emails.push(href);
+        }
+      });
+
+      if (emails.length === 0) {
+        const bodyMatches = html.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || [];
+        for (const em of bodyMatches) {
+          if (!/@infopark\.in$/i.test(em)) {
+            emails.push(em);
+            break;
+          }
+        }
+      }
+
+      const mailEl = $('a[href^="mailto:"]').first();
+      const detailBlock = mailEl.length
+        ? mailEl.closest('.row')
+        : $('section').filter((_i, s) => $(s).text().includes('Job Summary')).first();
+      const fullDescription = detailBlock.text().replace(/\s+/g, ' ').trim();
+
+      return {
+        fullDescription: fullDescription.slice(0, 6000),
+        contactEmail: emails[0] || '',
+      };
+    } catch {
+      return { fullDescription: '', contactEmail: '' };
+    }
+  }
+
   async discoverJobs(params: JobDiscoveryParams, sourceConfig: Record<string, unknown>): Promise<NormalizedJobPayload[]> {
     const limit = Math.min(80, params.limit ?? Number(sourceConfig.limit || 40));
     const maxPages = Math.min(5, Math.max(2, Math.ceil(limit / 20)));
-    const results: NormalizedJobPayload[] = [];
+    const rawCards: Array<{
+      externalId: string;
+      companyName: string;
+      companyLogoUrl: string;
+      title: string;
+      campus: string;
+      expText: string;
+      modeText: string;
+      createdLine: string;
+      endLine: string;
+      snippet: string;
+      applyHref: string;
+    }> = [];
     const seenIds = new Set<string>();
 
     for (let page = 1; page <= maxPages; page++) {
@@ -40,7 +96,7 @@ export class InfoparkConnector implements JobConnector {
       if (cards.length === 0) break;
 
       cards.each((_idx, el) => {
-        if (results.length >= limit) return;
+        if (rawCards.length >= limit) return;
         const card = $(el);
         const title = (card.find('p.comp-name').attr('title') || card.find('p.comp-name').text()).trim();
         const companyName = (card.find('p.job-comp-name').attr('title') || card.find('p.job-comp-name').text()).trim();
@@ -69,45 +125,66 @@ export class InfoparkConnector implements JobConnector {
         const snippet = card.find('.job-desc-clamp').text().replace(/\s+/g, ' ').trim();
         const logoSrc = card.find('.job-comp-logo img').attr('src') || '';
 
-        const description = [
-          snippet,
-          expText ? `Experience Requirement: ${expText}` : '',
-          modeText ? `Work Mode: ${modeText}` : '',
-          `Campus: ${campus}`,
-        ]
-          .filter(Boolean)
-          .join('\n\n');
-
-        const normalized: NormalizedJobPayload = {
+        rawCards.push({
           externalId,
           companyName: companyName || 'Infopark Company',
-          companyWebsite: 'https://infopark.in',
           companyLogoUrl: logoSrc,
           title,
-          description,
-          location: campus,
-          country: 'IN',
-          workMode: inferWorkMode(`${modeText} ${campus} ${title}`),
-          employmentType: inferEmploymentType(`${title} ${expText}`),
-          salaryMin: null,
-          salaryMax: null,
-          salaryCurrency: 'INR',
-          salaryText: '',
-          publishedAt: parseInfoparkDate(createdLine),
-          applicationDeadline: parseInfoparkDate(endLine),
-          sourceName: 'infopark',
-          sourceUrl: applyHref,
-          applicationUrl: applyHref,
-          careerPageUrl: 'https://infopark.in/companies/job-listing',
-          rawPayload: { externalId, campus, expText, modeText, createdLine, endLine },
-        };
-
-        if (matchesDiscoveryFilters(normalized, params)) {
-          results.push(normalized);
-        }
+          campus,
+          expText,
+          modeText,
+          createdLine,
+          endLine,
+          snippet,
+          applyHref,
+        });
       });
 
-      if (results.length >= limit) break;
+      if (rawCards.length >= limit) break;
+    }
+
+    const results: NormalizedJobPayload[] = [];
+    for (const c of rawCards) {
+      // Enrich detail page for HR contact email & full qualifications
+      const detail = await this.fetchInfoparkDetail(c.applyHref);
+      const description = [
+        detail.fullDescription || c.snippet,
+        c.expText ? `Experience Requirement: ${c.expText}` : '',
+        c.modeText ? `Work Mode: ${c.modeText}` : '',
+        `Campus: ${c.campus}`,
+        detail.contactEmail ? `HR Contact Email: ${detail.contactEmail}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const normalized: NormalizedJobPayload = {
+        externalId: c.externalId,
+        companyName: c.companyName,
+        companyWebsite: 'https://infopark.in',
+        companyLogoUrl: c.companyLogoUrl,
+        title: c.title,
+        description,
+        location: c.campus,
+        country: 'IN',
+        workMode: inferWorkMode(`${c.modeText} ${c.campus} ${c.title}`),
+        employmentType: inferEmploymentType(`${c.title} ${c.expText}`),
+        salaryMin: null,
+        salaryMax: null,
+        salaryCurrency: 'INR',
+        salaryText: '',
+        publishedAt: parseInfoparkDate(c.createdLine),
+        applicationDeadline: parseInfoparkDate(c.endLine),
+        sourceName: 'infopark',
+        sourceUrl: c.applyHref,
+        applicationUrl: c.applyHref,
+        careerPageUrl: 'https://infopark.in/companies/job-listing',
+        contactEmail: detail.contactEmail,
+        rawPayload: { ...c, contactEmail: detail.contactEmail },
+      };
+
+      if (matchesDiscoveryFilters(normalized, params)) {
+        results.push(normalized);
+      }
     }
 
     return results;

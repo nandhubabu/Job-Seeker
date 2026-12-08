@@ -109,6 +109,11 @@ export function JobDetailsPage() {
         <EligibilityBadge status={match?.eligibility_status ?? job.eligibility_status} />
         <StatusBadge status={job.status} />
         <StatusBadge status={job.work_mode} />
+        {job.contact_email && (
+          <span className="rounded-full bg-emerald-50 px-3 py-0.5 text-xs font-semibold text-emerald-700">
+            HR Email: {job.contact_email}
+          </span>
+        )}
         {job.application_url && (
           <a
             href={job.application_url}

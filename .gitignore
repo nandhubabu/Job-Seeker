@@ -28,6 +28,8 @@ storage/resumes/*
 !storage/resumes/.gitkeep
 storage/documents/*
 !storage/documents/.gitkeep
+backend/storage/
+backend/exports/
 exports/*
 !exports/.gitkeep
 logs/

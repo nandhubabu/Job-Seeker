@@ -44,6 +44,7 @@ export interface JobDto {
   source_url: string;
   application_url: string;
   career_page_url: string;
+  contact_email: string;
   status: string;
   triage_status: string;
   is_synthetic: boolean;
@@ -127,6 +128,7 @@ function mapJobRow(row: Record<string, unknown>): JobDto {
     source_url: String(row.source_url ?? ''),
     application_url: String(row.application_url ?? ''),
     career_page_url: String(row.career_page_url ?? ''),
+    contact_email: String(row.contact_email ?? ''),
     status: String(row.status),
     triage_status: String(row.triage_status ?? 'new'),
     is_synthetic: parseBoolColumn(row.is_synthetic),
@@ -199,6 +201,12 @@ export async function ingestNormalizedJob(
 
   const finalWorkMode = payload.workMode !== 'unknown' ? payload.workMode : parsed.work_mode;
   const finalEmpType = payload.employmentType || parsed.employment_type;
+  const extractedEmailMatch = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.exec(payload.description || '');
+  const resolvedContactEmail =
+    payload.contactEmail?.trim() ||
+    (extractedEmailMatch && !/@(?:infopark\.in|technopark\.in)$/i.test(extractedEmailMatch[0])
+      ? extractedEmailMatch[0]
+      : '');
   const snapshotHash = crypto
     .createHash('sha256')
     .update(`${payload.title}|${payload.description}|${payload.location}`)
@@ -214,8 +222,13 @@ export async function ingestNormalizedJob(
 
     await db.transaction(async (tx) => {
       await tx.execute(
-        `UPDATE jobs SET last_verified_at = $1, updated_at = $2 WHERE id = $3`,
-        [nowIso, nowIso, jobId]
+        `UPDATE jobs
+         SET last_verified_at = $1,
+             updated_at = $2,
+             contact_email = CASE WHEN contact_email = '' THEN $3 ELSE contact_email END,
+             description = CASE WHEN LENGTH($4) > LENGTH(description) THEN $4 ELSE description END
+         WHERE id = $5`,
+        [nowIso, nowIso, resolvedContactEmail, payload.description, jobId]
       );
       await tx.execute(
         `INSERT INTO job_source_references (id, job_id, source_id, source_name, source_job_id, source_url, application_url, raw_payload, first_seen_at, last_seen_at)
@@ -269,9 +282,9 @@ export async function ingestNormalizedJob(
         experience_min_years, experience_max_years, experience_requirement, education_requirement,
         employment_type, work_mode, location, country, salary_min, salary_max, salary_currency, salary_text,
         published_at, discovered_at, first_seen_at, last_verified_at, application_deadline,
-        primary_source, source_url, application_url, career_page_url, status, triage_status, is_synthetic, description_embedding
+        primary_source, source_url, application_url, career_page_url, contact_email, status, triage_status, is_synthetic, description_embedding
       ) VALUES (
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38
       )`,
       [
         jobId,
@@ -307,6 +320,7 @@ export async function ingestNormalizedJob(
         payload.sourceUrl,
         payload.applicationUrl,
         payload.careerPageUrl,
+        resolvedContactEmail,
         'active',
         'new',
         Boolean(options.isSynthetic),
@@ -398,6 +412,30 @@ export function isFresherJob(job: {
   return false;
 }
 
+export function isSoftwareDeveloperJob(job: {
+  title: string;
+  description: string;
+  required_skills?: string[];
+}): boolean {
+  const titleLower = job.title.toLowerCase();
+  const isNonDevTitle =
+    /\b(business\s+development|bde|bda|sales|inside\s+sales|telecaller|tele-?sales|digital\s+marketing|seo|social\s+media|content\s+writer|copywriter|hr|human\s+resources|recruiter|talent\s+acquisition|placement|accountant|accounts|finance|tally|customer\s+support|voice\s+process|bpo|office\s+assistant|admin|data\s+entry)\b/i.test(
+      titleLower
+    );
+  if (isNonDevTitle) return false;
+
+  const devTitlePattern =
+    /\b(software|developer|programmer|engineer|sde|full[- ]?stack|back[- ]?end|front[- ]?end|web\s+developer|mobile\s+developer|app\s+developer|python|java\b|node\.?js|react|angular|vue|next\.?js|typescript|javascript|\.net|php|laravel|django|flask|fastapi|flutter|android|ios|ai\b|ml\b|machine\s+learning|data\s+scien|data\s+engineer|devops|cloud|qa\b|test\s+automation|sdet|embedded|firmware|iot|mern|mean)\b/i;
+
+  if (devTitlePattern.test(titleLower)) return true;
+
+  const skillsCount = (job.required_skills || []).length;
+  if (skillsCount >= 2 && /\b(coding|programming|api|database|git|software)\b/i.test(job.description)) {
+    return true;
+  }
+  return false;
+}
+
 export async function listJobs(
   userId: string,
   filters: {
@@ -411,6 +449,7 @@ export async function listJobs(
     min_score?: number;
     eligibility?: string;
     fresher_only?: boolean;
+    dev_only?: boolean;
     sort_by?: string;
     limit?: number;
     offset?: number;
@@ -478,7 +517,7 @@ export async function listJobs(
   const limit = Math.min(200, Math.max(1, filters.limit ?? 50));
   const offset = Math.max(0, filters.offset ?? 0);
 
-  if (filters.fresher_only) {
+  if (filters.fresher_only || filters.dev_only) {
     const allRows = await db.query<Record<string, unknown>>(
       `SELECT j.*,
               COALESCE(m.manual_override_score, m.match_score) AS match_score,
@@ -494,7 +533,9 @@ export async function listJobs(
        ORDER BY ${orderClause}`,
       params
     );
-    const filtered = allRows.map(mapJobRow).filter((job) => isFresherJob(job));
+    let filtered = allRows.map(mapJobRow);
+    if (filters.fresher_only) filtered = filtered.filter((job) => isFresherJob(job));
+    if (filters.dev_only) filtered = filtered.filter((job) => isSoftwareDeveloperJob(job));
     return {
       items: filtered.slice(offset, offset + limit),
       total: filtered.length,

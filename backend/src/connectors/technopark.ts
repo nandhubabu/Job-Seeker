@@ -99,6 +99,7 @@ export class TechnoparkConnector implements JobConnector {
       sourceUrl: detailUrl,
       applicationUrl: detailUrl,
       careerPageUrl: 'https://technopark.in/job-search',
+      contactEmail: jl?.contact_email?.trim() || '',
       rawPayload: { listItem: raw, detail: jl ?? null },
     };
   }

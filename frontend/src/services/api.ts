@@ -2,6 +2,7 @@ import axios from 'axios';
 import type {
   AnalyticsOverview,
   ApplicationDto,
+  ApplicationEmailDraft,
   CandidatePreferences,
   CandidateProfile,
   GeneratedDocumentDto,
@@ -11,6 +12,7 @@ import type {
   ModelConfigDto,
   ParsedResumeData,
   ResumeDto,
+  SmtpSettingsMasked,
   TargetRoleProfile,
   User,
 } from '../types/api';
@@ -127,6 +129,34 @@ export const applicationsApi = {
     api.post<{ application: ApplicationDto }>(`/applications/${id}/approve`, { confirm_answers_reviewed }).then((r) => r.data.application),
   submit: (id: string, payload: { submission_mode: 'user_confirmed_external' | 'authorized_api'; user_confirmed: boolean; follow_up_days?: number; notes?: string }) =>
     api.post<{ application: ApplicationDto }>(`/applications/${id}/submit`, payload).then((r) => r.data.application),
+  buildEmailDraft: (id: string, payload?: { attachment_type?: 'uploaded_resume' | 'tailored_resume'; resume_id?: string }) =>
+    api.post<{ draft: ApplicationEmailDraft }>(`/applications/${id}/email-draft`, payload || {}).then((r) => r.data.draft),
+  sendEmail: (
+    id: string,
+    payload: {
+      to: string;
+      subject: string;
+      body: string;
+      attachment_type?: 'uploaded_resume' | 'tailored_resume';
+      resume_id?: string;
+      user_confirmed: boolean;
+      follow_up_days?: number;
+    }
+  ) => api.post<{ application: ApplicationDto; sentTo: string; attachmentFilename: string }>(`/applications/${id}/send-email`, payload).then((r) => r.data),
+};
+
+export const settingsApi = {
+  getSmtp: () => api.get<{ smtp: SmtpSettingsMasked }>('/settings/smtp').then((r) => r.data.smtp),
+  saveSmtp: (payload: {
+    smtp_host: string;
+    smtp_port: number;
+    smtp_secure: boolean;
+    smtp_user: string;
+    smtp_pass?: string;
+    from_name?: string;
+    from_email?: string;
+  }) => api.put<{ smtp: SmtpSettingsMasked }>('/settings/smtp', payload).then((r) => r.data.smtp),
+  testSmtp: () => api.post<{ ok: boolean; message: string }>('/settings/smtp/test').then((r) => r.data),
 };
 
 export const documentsApi = {

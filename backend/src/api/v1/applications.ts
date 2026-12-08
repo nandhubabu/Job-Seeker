@@ -11,6 +11,7 @@ import {
   submitApplication,
   updateApplication,
 } from '../../services/applicationService';
+import { buildApplicationEmailDraft, sendApplicationEmail } from '../../services/emailService';
 
 const router = Router();
 router.use(requireAuth);
@@ -123,6 +124,42 @@ router.post(
     const body = submitSchema.parse(req.body);
     const application = await submitApplication(req.userId, String(req.params.id), body);
     res.json({ application });
+  })
+);
+
+const emailDraftSchema = z.object({
+  attachment_type: z.enum(['uploaded_resume', 'tailored_resume']).optional(),
+  resume_id: z.string().optional(),
+});
+
+router.post(
+  '/:id/email-draft',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const body = emailDraftSchema.parse(req.body ?? {});
+    const draft = await buildApplicationEmailDraft(req.userId, String(req.params.id), {
+      attachmentType: body.attachment_type,
+      resumeId: body.resume_id,
+    });
+    res.json({ draft });
+  })
+);
+
+const sendEmailSchema = z.object({
+  to: z.string().email(),
+  subject: z.string().min(1).max(300),
+  body: z.string().min(10).max(20000),
+  attachment_type: z.enum(['uploaded_resume', 'tailored_resume']).optional(),
+  resume_id: z.string().optional(),
+  user_confirmed: z.boolean(),
+  follow_up_days: z.number().int().min(1).max(60).optional(),
+});
+
+router.post(
+  '/:id/send-email',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const body = sendEmailSchema.parse(req.body);
+    const result = await sendApplicationEmail(req.userId, String(req.params.id), body);
+    res.json(result);
   })
 );
 

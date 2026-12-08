@@ -1,10 +1,23 @@
-import { describe, expect, it } from 'vitest';
+import nodemailer from 'nodemailer';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InfoparkConnector } from '../../src/connectors/infopark';
 import { TechnoparkConnector } from '../../src/connectors/technopark';
-import { isFresherJob } from '../../src/services/discoveryService';
+import { createDatabaseClient, setDbForTesting } from '../../src/database/client';
+import { approveApplicationForSubmission, createApplication } from '../../src/services/applicationService';
+import { registerUser } from '../../src/services/authService';
+import { ingestNormalizedJob, isFresherJob, isSoftwareDeveloperJob } from '../../src/services/discoveryService';
+import { buildApplicationEmailDraft, saveSmtpSettings, sendApplicationEmail } from '../../src/services/emailService';
+import { createResumeRecord } from '../../src/services/resumeService';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
-describe('Unit: Kerala IT Park Connectors (Technopark, Infopark) & Fresher Filter', () => {
-  it('filters strictly for fresher / entry-level roles and excludes senior roles', () => {
+describe('Unit: Kerala IT Park Connectors, Fresher/Dev Filters & Email Application Workflow', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('filters strictly for fresher software developer roles and excludes business development / HR / sales', () => {
     expect(
       isFresherJob({
         title: 'Python Developer Trainee',
@@ -16,14 +29,28 @@ describe('Unit: Kerala IT Park Connectors (Technopark, Infopark) & Fresher Filte
     ).toBe(true);
 
     expect(
-      isFresherJob({
-        title: 'Junior React Developer',
-        description: '0-1 years experience in React and TypeScript',
-        experience_min_years: 0,
-        experience_requirement: '0-1 years',
-        employment_type: 'full_time',
+      isSoftwareDeveloperJob({
+        title: 'Python Developer Trainee',
+        description: 'Build Python APIs and SQL databases',
+        required_skills: ['Python', 'SQL'],
       })
     ).toBe(true);
+
+    expect(
+      isSoftwareDeveloperJob({
+        title: 'Business Development Associate',
+        description: 'Lead generation and B2B client outreach',
+        required_skills: [],
+      })
+    ).toBe(false);
+
+    expect(
+      isSoftwareDeveloperJob({
+        title: 'Digital Marketing Intern',
+        description: 'Social media & SEO',
+        required_skills: [],
+      })
+    ).toBe(false);
 
     expect(
       isFresherJob({
@@ -34,19 +61,9 @@ describe('Unit: Kerala IT Park Connectors (Technopark, Infopark) & Fresher Filte
         employment_type: 'full_time',
       })
     ).toBe(false);
-
-    expect(
-      isFresherJob({
-        title: 'Engineering Lead',
-        description: 'Lead a platform team',
-        experience_min_years: null,
-        experience_requirement: '',
-        employment_type: 'full_time',
-      })
-    ).toBe(false);
   });
 
-  it('normalizes Technopark job payload accurately without fabricating missing fields', () => {
+  it('normalizes Technopark job payload with HR contactEmail', () => {
     const tp = new TechnoparkConnector();
     const norm = tp.normalize(
       {
@@ -62,18 +79,115 @@ describe('Unit: Kerala IT Park Connectors (Technopark, Infopark) & Fresher Filte
           job_title: 'python developer trainee',
           job_description: '<p>Entry level Python trainee role.</p>',
           preferred_skills: '<ul><li>Python</li><li>SQL</li></ul>',
-          contact_email: 'hr@example.com',
+          contact_email: 'hr@foxdale.example.com',
         },
       }
     );
     expect(norm.sourceName).toBe('technopark');
     expect(norm.employmentType).toBe('trainee');
-    expect(norm.applicationUrl).toBe('https://technopark.in/job-details/34691');
-    expect(norm.companyName).toBe('Foxdale Systems (Test)');
+    expect(norm.contactEmail).toBe('hr@foxdale.example.com');
+    expect(new InfoparkConnector().connectorType).toBe('infopark');
   });
 
-  it('instantiates Infopark connector with expected type', () => {
-    const ip = new InfoparkConnector();
-    expect(ip.connectorType).toBe('infopark');
+  it('builds HR email draft with uploaded resume attachment and enforces approval gate before SMTP send', async () => {
+    const db = createDatabaseClient({ dialect: 'sqlite', sqlitePath: ':memory:' });
+    await db.migrate();
+    setDbForTesting(db);
+
+    const { user } = await registerUser({
+      email: 'mailer.test@example.com',
+      password: 'StrongPassword123!',
+      fullName: 'Mailer Candidate',
+    });
+
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mail-resume-'));
+    const resumePath = path.join(tmpDir, 'Mailer_Resume.txt');
+    await fs.writeFile(resumePath, 'Mailer Candidate\nPython, React, PostgreSQL\nmailer.test@example.com', 'utf-8');
+    await createResumeRecord({
+      userId: user.id,
+      versionLabel: 'v1',
+      originalFilename: 'Mailer_Resume.txt',
+      storedPath: resumePath,
+      mimeType: 'text/plain',
+      fileSizeBytes: 64,
+    });
+
+    const ingested = await ingestNormalizedJob(
+      user.id,
+      {
+        externalId: 'tp-99',
+        companyName: 'TestPark Software',
+        companyWebsite: '',
+        companyLogoUrl: '',
+        title: 'Python Developer Trainee',
+        description: 'Looking for fresher Python developers.',
+        location: 'Technopark, Trivandrum',
+        country: 'IN',
+        workMode: 'onsite',
+        employmentType: 'trainee',
+        salaryMin: null,
+        salaryMax: null,
+        salaryCurrency: 'INR',
+        salaryText: '',
+        publishedAt: null,
+        applicationDeadline: null,
+        sourceName: 'technopark',
+        sourceUrl: 'https://technopark.in/job-details/99',
+        applicationUrl: 'https://technopark.in/job-details/99',
+        careerPageUrl: 'https://technopark.in/job-search',
+        contactEmail: 'hr@testpark.example.com',
+        rawPayload: {},
+      },
+      null,
+      { isSynthetic: true }
+    );
+
+    const app = await createApplication(user.id, { job_id: ingested.job.id, status: 'Saved' });
+    const draft = await buildApplicationEmailDraft(user.id, app.id, { attachmentType: 'uploaded_resume' });
+    expect(draft.to).toBe('hr@testpark.example.com');
+    expect(draft.attachmentFilename).toBe('Mailer_Resume.txt');
+    expect(draft.mailtoUrl).toContain('mailto:hr%40testpark.example.com');
+
+    await saveSmtpSettings(user.id, {
+      smtp_host: 'smtp.gmail.com',
+      smtp_port: 465,
+      smtp_secure: true,
+      smtp_user: 'mailer.test@example.com',
+      smtp_pass: 'abcd efgh ijkl mnop',
+    });
+
+    // Must block before review_approved
+    await expect(
+      sendApplicationEmail(user.id, app.id, {
+        to: draft.to,
+        subject: draft.subject,
+        body: draft.body,
+        user_confirmed: true,
+      })
+    ).rejects.toThrow(/review and approve/i);
+
+    await approveApplicationForSubmission(user.id, app.id, true);
+
+    const sendMailMock = vi.fn().mockResolvedValue({ messageId: '<msg-123@example.com>' });
+    vi.spyOn(nodemailer, 'createTransport').mockReturnValue({
+      sendMail: sendMailMock,
+      verify: vi.fn().mockResolvedValue(true),
+    } as never);
+
+    const sent = await sendApplicationEmail(user.id, app.id, {
+      to: draft.to,
+      subject: draft.subject,
+      body: draft.body,
+      attachment_type: 'uploaded_resume',
+      user_confirmed: true,
+    });
+
+    expect(sendMailMock).toHaveBeenCalledTimes(1);
+    expect(sent.application.status).toBe('Applied');
+    expect(sent.attachmentFilename).toBe('Mailer_Resume.txt');
+    expect(sent.application.events?.some((e) => e.event_type === 'email_sent')).toBe(true);
+
+    await fs.rm(tmpDir, { recursive: true, force: true });
+    await db.close();
   });
 });

@@ -20,6 +20,7 @@ router.get(
       category: typeof q.category === 'string' ? q.category : undefined,
       eligibility: typeof q.eligibility === 'string' ? q.eligibility : undefined,
       fresher_only: q.fresher_only === 'true',
+      dev_only: q.dev_only === 'true',
     });
     res.json({ items });
   })

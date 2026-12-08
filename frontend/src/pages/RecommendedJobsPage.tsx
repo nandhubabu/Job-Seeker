@@ -15,6 +15,7 @@ import type { JobMatchDto } from '../types/api';
 export function RecommendedJobsPage() {
   const [matches, setMatches] = useState<JobMatchDto[]>([]);
   const [fresherOnly, setFresherOnly] = useState(true);
+  const [devOnly, setDevOnly] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +23,10 @@ export function RecommendedJobsPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const items = await matchesApi.list(fresherOnly ? { fresher_only: 'true' } : undefined);
+      const items = await matchesApi.list({
+        ...(fresherOnly ? { fresher_only: 'true' } : {}),
+        ...(devOnly ? { dev_only: 'true' } : {}),
+      });
       setMatches(items);
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -33,7 +37,7 @@ export function RecommendedJobsPage() {
 
   useEffect(() => {
     void load();
-  }, [fresherOnly]);
+  }, [fresherOnly, devOnly]);
 
   const handleRecalculate = async () => {
     setBusy(true);
@@ -71,6 +75,15 @@ export function RecommendedJobsPage() {
                 className="rounded border-indigo-300 text-indigo-600"
               />
               Fresher Only
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+              <input
+                type="checkbox"
+                checked={devOnly}
+                onChange={(e) => setDevOnly(e.target.checked)}
+                className="rounded border-emerald-300 text-emerald-600"
+              />
+              Software / Dev Only
             </label>
             <button
               type="button"
