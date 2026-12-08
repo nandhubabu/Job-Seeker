@@ -9,6 +9,7 @@
     "start": "node dist/server.js",
     "migrate": "tsx src/database/migrate.ts",
     "seed": "tsx ../scripts/seed-demo.ts",
+    "sync:companies": "tsx ../scripts/sync-company-watchlist.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"

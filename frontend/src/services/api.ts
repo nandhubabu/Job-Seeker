@@ -194,6 +194,17 @@ export const sourcesApi = {
   types: () => api.get('/sources/types').then((r) => r.data.items),
   list: () => api.get<{ items: JobSourceDto[] }>('/sources').then((r) => r.data.items),
   seedDefaults: () => api.post<{ items: JobSourceDto[] }>('/sources/seed-defaults').then((r) => r.data.items),
+  watchlist: () =>
+    api
+      .get<{ items: Array<{ id: string; name: string; region: string; connector_type: string; careers_url: string }> }>('/sources/watchlist')
+      .then((r) => r.data.items),
+  syncWatchlist: (entry_level_only = true, dev_only = true) =>
+    api
+      .post<{ companiesChecked: number; totalFetched: number; newJobsCreated: number; errors: Array<{ company: string; error: string }> }>(
+        '/sources/sync-watchlist',
+        { entry_level_only, dev_only }
+      )
+      .then((r) => r.data),
   create: (payload: Partial<JobSourceDto>) => api.post<{ source: JobSourceDto }>('/sources', payload).then((r) => r.data.source),
   update: (id: string, patch: Partial<JobSourceDto>) =>
     api.put<{ source: JobSourceDto }>(`/sources/${id}`, patch).then((r) => r.data.source),

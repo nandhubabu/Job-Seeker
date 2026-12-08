@@ -125,6 +125,29 @@ export function JobDiscoveryPage() {
             <button
               type="button"
               disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setError(null);
+                try {
+                  const res = await sourcesApi.syncWatchlist(fresherOnly, devOnly);
+                  setMessage(
+                    `Scanned ${res.companiesChecked} companies (India startups, Kerala IT parks & global remote): ${res.newJobsCreated} new matching jobs added.`
+                  );
+                  await load();
+                } catch (err) {
+                  setError(extractErrorMessage(err));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-50 px-3.5 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
+              Scan Startup Watchlist
+            </button>
+            <button
+              type="button"
+              disabled={busy}
               onClick={handleDiscover}
               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
             >
@@ -202,11 +225,13 @@ export function JobDiscoveryPage() {
           <option value="">All Sources</option>
           <option value="infopark">Infopark Kerala</option>
           <option value="technopark">Technopark Trivandrum</option>
-          <option value="remotive">Remotive</option>
+          <option value="himalayas">Himalayas Remote</option>
+          <option value="jobicy">Jobicy Remote</option>
+          <option value="remotive">Remotive Remote</option>
           <option value="arbeitnow">Arbeitnow</option>
-          <option value="greenhouse">Greenhouse</option>
-          <option value="ashby">Ashby</option>
-          <option value="lever">Lever</option>
+          <option value="greenhouse">Greenhouse (Startups)</option>
+          <option value="lever">Lever (Startups)</option>
+          <option value="ashby">Ashby (Startups)</option>
         </select>
         <select value={workMode} onChange={(e) => setWorkMode(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
           <option value="">All Work Modes</option>

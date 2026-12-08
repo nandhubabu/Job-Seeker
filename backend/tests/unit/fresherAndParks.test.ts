@@ -1,6 +1,10 @@
 import nodemailer from 'nodemailer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { COMPANY_CAREER_WATCHLIST } from '../../src/config/companyWatchlist';
+import { stripHtml } from '../../src/connectors/base';
+import { HimalayasConnector } from '../../src/connectors/himalayas';
 import { InfoparkConnector } from '../../src/connectors/infopark';
+import { JobicyConnector } from '../../src/connectors/jobicy';
 import { TechnoparkConnector } from '../../src/connectors/technopark';
 import { createDatabaseClient, setDbForTesting } from '../../src/database/client';
 import { approveApplicationForSubmission, createApplication } from '../../src/services/applicationService';
@@ -189,5 +193,44 @@ describe('Unit: Kerala IT Park Connectors, Fresher/Dev Filters & Email Applicati
 
     await fs.rm(tmpDir, { recursive: true, force: true });
     await db.close();
+  });
+
+  it('strips double-escaped HTML templates and normalizes Himalayas, Jobicy, and Company Watchlist', () => {
+    const doubleEscaped =
+      '&amp;lt;div class=&quot;content-intro&quot;&amp;gt;&amp;lt;p&amp;gt;Build APIs &amp;amp; UI&amp;lt;/p&amp;gt;&amp;lt;ul&amp;gt;&amp;lt;li&amp;gt;Python&amp;lt;/li&amp;gt;&amp;lt;/ul&amp;gt;&amp;lt;/div&amp;gt; {{template_var}}';
+    const cleaned = stripHtml(doubleEscaped);
+    expect(cleaned).not.toContain('<div');
+    expect(cleaned).not.toContain('<p>');
+    expect(cleaned).not.toContain('{{template_var}}');
+    expect(cleaned).toContain('Build APIs & UI');
+    expect(cleaned).toContain('- Python');
+
+    const him = new HimalayasConnector().normalize({
+      guid: 'him-1',
+      title: 'Junior Backend Developer',
+      companyName: 'RemoteTech',
+      description: '<p>Entry level Node.js role</p>',
+      seniority: ['Entry-level'],
+      locationRestrictions: ['Worldwide'],
+      applicationLink: 'https://example.com/him-1',
+    });
+    expect(him.workMode).toBe('remote');
+    expect(him.sourceName).toBe('himalayas');
+
+    const jobicy = new JobicyConnector().normalize({
+      id: 22,
+      url: 'https://example.com/j-22',
+      jobTitle: 'Junior Python Engineer',
+      companyName: 'GlobalCo',
+      jobGeo: 'Anywhere',
+      jobLevel: 'Junior',
+      jobDescription: '<p>Python &amp; React</p>',
+    });
+    expect(jobicy.workMode).toBe('remote');
+    expect(jobicy.sourceName).toBe('jobicy');
+
+    expect(COMPANY_CAREER_WATCHLIST.some((c) => c.region === 'India Startup')).toBe(true);
+    expect(COMPANY_CAREER_WATCHLIST.some((c) => c.region === 'Global Remote')).toBe(true);
+    expect(COMPANY_CAREER_WATCHLIST.some((c) => c.region === 'Kerala IT Park')).toBe(true);
   });
 });

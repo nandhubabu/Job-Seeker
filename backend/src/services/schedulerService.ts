@@ -2,7 +2,8 @@ import cron, { type ScheduledTask } from 'node-cron';
 import { getEnv } from '../config/env';
 import { createLogger } from '../core/logger';
 import { getDb } from '../database/client';
-import { syncJobSource, verifyJobStatus } from './discoveryService';
+import { syncCompanyWatchlist, syncJobSource, verifyJobStatus } from './discoveryService';
+import { recalculateAllMatches } from './matchingService';
 import { createNotification } from './notificationService';
 
 const log = createLogger('scheduler');
@@ -52,6 +53,23 @@ export async function runScheduledDiscoveryCycle(): Promise<{ syncedSources: num
             error: err instanceof Error ? err.message : String(err),
           });
         }
+      }
+    }
+
+    // Periodically scan the internal company watchlist (India startups, Kerala IT parks, global remote)
+    // for any new entry-level developer positions
+    const activeUsers = await db.query<{ id: string }>(
+      `SELECT id FROM users WHERE is_active = $1 AND is_deleted = $2`,
+      [true, false]
+    );
+    for (const u of activeUsers) {
+      try {
+        const wl = await syncCompanyWatchlist(u.id, { entryLevelOnly: true, devOnly: true });
+        if (wl.newJobsCreated > 0) {
+          await recalculateAllMatches(u.id);
+        }
+      } catch (err) {
+        log.warn('Watchlist scan error', { userId: u.id, error: err instanceof Error ? err.message : String(err) });
       }
     }
 

@@ -4,7 +4,9 @@ import { ArbeitnowConnector } from './arbeitnow';
 import { AshbyConnector } from './ashby';
 import { type JobConnector } from './base';
 import { GreenhouseConnector } from './greenhouse';
+import { HimalayasConnector } from './himalayas';
 import { InfoparkConnector } from './infopark';
+import { JobicyConnector } from './jobicy';
 import { LeverConnector } from './lever';
 import { RemotiveConnector } from './remotive';
 import { TechnoparkConnector } from './technopark';
@@ -17,6 +19,8 @@ const CONNECTORS: Record<string, JobConnector> = {
   adzuna: new AdzunaConnector(),
   remotive: new RemotiveConnector(),
   arbeitnow: new ArbeitnowConnector(),
+  himalayas: new HimalayasConnector(),
+  jobicy: new JobicyConnector(),
   technopark: new TechnoparkConnector(),
   infopark: new InfoparkConnector(),
   url_import: new UrlImporterConnector(),
@@ -72,6 +76,18 @@ export function listSupportedConnectorTypes(): Array<{
       name: 'Arbeitnow Public Job Board API',
       requiresCredentials: false,
       configFields: ['limit'],
+    },
+    {
+      type: 'himalayas',
+      name: 'Himalayas Global Remote Jobs API',
+      requiresCredentials: false,
+      configFields: ['limit'],
+    },
+    {
+      type: 'jobicy',
+      name: 'Jobicy Global Remote Dev Jobs API',
+      requiresCredentials: false,
+      configFields: ['tag', 'limit'],
     },
     {
       type: 'technopark',

@@ -53,18 +53,35 @@ export interface JobConnector {
   getApplicationUrl(job: { applicationUrl: string; sourceUrl: string }): string;
 }
 
-export function stripHtml(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(?:p|div|li|h1|h2|h3|h4|tr)>/gi, '\n')
-    .replace(/<li[^>]*>/gi, '- ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
+function decodeHtmlEntities(input: string): string {
+  return input
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#(\d+);/g, (_m, dec) => String.fromCharCode(Number(dec)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
+
+export function stripHtml(html: string): string {
+  if (!html) return '';
+  let text = html;
+  // Two passes handle double-escaped HTML entities from Greenhouse/ATS feeds
+  for (let pass = 0; pass < 2; pass++) {
+    text = decodeHtmlEntities(text);
+    text = text
+      .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(?:p|div|li|h1|h2|h3|h4|h5|h6|tr|section|article)>/gi, '\n')
+      .replace(/<li[^>]*>/gi, '- ')
+      .replace(/<[^>]+>/g, ' ');
+  }
+  return text
+    .replace(/\{\{[^}]+\}\}/g, '')
     .replace(/[ \t]+/g, ' ')
+    .replace(/\n[ \t]+/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

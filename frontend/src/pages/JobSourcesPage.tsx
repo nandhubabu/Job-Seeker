@@ -6,6 +6,9 @@ import type { JobSourceDto } from '../types/api';
 
 export function JobSourcesPage() {
   const [sources, setSources] = useState<JobSourceDto[]>([]);
+  const [watchlist, setWatchlist] = useState<
+    Array<{ id: string; name: string; region: string; connector_type: string; careers_url: string }>
+  >([]);
   const [name, setName] = useState('');
   const [connectorType, setConnectorType] = useState('remotive');
   const [boardSlug, setBoardSlug] = useState('');
@@ -19,8 +22,9 @@ export function JobSourcesPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const items = await sourcesApi.list();
+      const [items, wl] = await Promise.all([sourcesApi.list(), sourcesApi.watchlist()]);
       setSources(items);
+      setWatchlist(wl);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -96,14 +100,38 @@ export function JobSourcesPage() {
         title="Job Sources & Connectors"
         subtitle="Configure official ATS job board APIs (Remotive, Arbeitnow, Greenhouse, Lever, Ashby, Adzuna) and sync schedules."
         actions={
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleSeedDefaults}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Plus className="h-4 w-4" /> Load Public Sources
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setError(null);
+                try {
+                  const res = await sourcesApi.syncWatchlist(true, true);
+                  setMessage(
+                    `Scanned ${res.companiesChecked} watchlist companies: found ${res.newJobsCreated} new entry-level developer job(s).`
+                  );
+                  await load();
+                } catch (err) {
+                  setError(extractErrorMessage(err));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} /> Scan Watchlist for Entry Dev Jobs
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleSeedDefaults}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <Plus className="h-4 w-4" /> Load Public Sources
+            </button>
+          </div>
         }
       />
 
@@ -129,6 +157,8 @@ export function JobSourcesPage() {
         >
           <option value="infopark">Infopark Kochi / Kerala (Free)</option>
           <option value="technopark">Technopark Trivandrum (Free)</option>
+          <option value="himalayas">Himalayas Global Remote API (Free)</option>
+          <option value="jobicy">Jobicy Global Remote Dev API (Free)</option>
           <option value="remotive">Remotive Remote Jobs API (Free)</option>
           <option value="arbeitnow">Arbeitnow Public Board API (Free)</option>
           <option value="greenhouse">Greenhouse Board API</option>
@@ -140,13 +170,13 @@ export function JobSourcesPage() {
           value={boardSlug}
           onChange={(e) => setBoardSlug(e.target.value)}
           placeholder={
-            ['remotive', 'arbeitnow', 'infopark', 'technopark'].includes(connectorType)
+            ['remotive', 'arbeitnow', 'infopark', 'technopark', 'himalayas', 'jobicy'].includes(connectorType)
               ? 'Optional search / category'
               : connectorType === 'adzuna'
                 ? 'Country (e.g., in)'
                 : 'Board token / slug'
           }
-          required={!['adzuna', 'remotive', 'arbeitnow', 'infopark', 'technopark'].includes(connectorType)}
+          required={!['adzuna', 'remotive', 'arbeitnow', 'infopark', 'technopark', 'himalayas', 'jobicy'].includes(connectorType)}
           className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
         />
         <select value={schedule} onChange={(e) => setSchedule(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
@@ -208,6 +238,36 @@ export function JobSourcesPage() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {watchlist.length > 0 && (
+        <div className="mt-8 rounded-xl border border-slate-200 bg-white p-6">
+          <h2 className="mb-1 text-base font-semibold text-slate-900">
+            Internal Company Watchlist ({watchlist.length} Verified Sources)
+          </h2>
+          <p className="mb-4 text-xs text-slate-500">
+            Scanned periodically by the background scheduler and <code>npm run sync:companies</code> for new entry-level developer openings.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {watchlist.map((w) => (
+              <a
+                key={w.id}
+                href={w.careers_url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs hover:border-indigo-300"
+              >
+                <div>
+                  <div className="font-semibold text-slate-900">{w.name}</div>
+                  <div className="text-[11px] text-slate-500">{w.connector_type}</div>
+                </div>
+                <span className="rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+                  {w.region}
+                </span>
+              </a>
+            ))}
+          </div>
         </div>
       )}
     </div>

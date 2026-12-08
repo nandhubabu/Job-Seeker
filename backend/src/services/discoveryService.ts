@@ -3,7 +3,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { cosineSimilarity, generateDeterministicEmbedding } from '../ai/embeddings';
 import { parseJobDescription } from '../ai/jobParser';
 import { normalizeSkill } from '../ai/skillsTaxonomy';
-import { type JobDiscoveryParams, type NormalizedJobPayload } from '../connectors/base';
+import { COMPANY_CAREER_WATCHLIST } from '../config/companyWatchlist';
+import { stripHtml, type JobDiscoveryParams, type NormalizedJobPayload } from '../connectors/base';
 import { getConnector } from '../connectors/registry';
 import { UrlImporterConnector } from '../connectors/urlImporter';
 import { NotFoundError } from '../core/errors';
@@ -688,7 +689,6 @@ export async function createJobSource(
 
 export async function seedDefaultJobSources(userId: string) {
   const existing = await listJobSources(userId);
-  const existingTypes = new Set(existing.map((e) => e.connector_type));
 
   const defaults = [
     {
@@ -711,7 +711,23 @@ export async function seedDefaultJobSources(userId: string) {
       name: 'Remotive Remote Tech Jobs',
       connector_type: 'remotive',
       base_url: 'https://remotive.com/api/remote-jobs',
-      config: { limit: 25 },
+      config: { category: 'software-dev', limit: 30 },
+      schedule_interval: 'daily',
+      is_enabled: true,
+    },
+    {
+      name: 'Himalayas Global Remote Tech',
+      connector_type: 'himalayas',
+      base_url: 'https://himalayas.app/jobs/api',
+      config: { limit: 30 },
+      schedule_interval: 'daily',
+      is_enabled: true,
+    },
+    {
+      name: 'Jobicy Remote Dev Jobs',
+      connector_type: 'jobicy',
+      base_url: 'https://jobicy.com/api/v2/remote-jobs',
+      config: { tag: 'dev', limit: 30 },
       schedule_interval: 'daily',
       is_enabled: true,
     },
@@ -720,6 +736,46 @@ export async function seedDefaultJobSources(userId: string) {
       connector_type: 'arbeitnow',
       base_url: 'https://www.arbeitnow.com/api/job-board-api',
       config: { limit: 25 },
+      schedule_interval: 'daily',
+      is_enabled: true,
+    },
+    {
+      name: 'Razorpay India (Greenhouse)',
+      connector_type: 'greenhouse',
+      base_url: 'https://boards.greenhouse.io/razorpaysoftwareprivatelimited',
+      config: { boardToken: 'razorpaysoftwareprivatelimited', companyName: 'Razorpay' },
+      schedule_interval: 'daily',
+      is_enabled: true,
+    },
+    {
+      name: 'Groww India (Greenhouse)',
+      connector_type: 'greenhouse',
+      base_url: 'https://boards.greenhouse.io/groww',
+      config: { boardToken: 'groww', companyName: 'Groww' },
+      schedule_interval: 'daily',
+      is_enabled: true,
+    },
+    {
+      name: 'CRED India (Lever)',
+      connector_type: 'lever',
+      base_url: 'https://jobs.lever.co/cred',
+      config: { companySlug: 'cred', companyName: 'CRED' },
+      schedule_interval: 'daily',
+      is_enabled: true,
+    },
+    {
+      name: 'Meesho India (Lever)',
+      connector_type: 'lever',
+      base_url: 'https://jobs.lever.co/meesho',
+      config: { companySlug: 'meesho', companyName: 'Meesho' },
+      schedule_interval: 'daily',
+      is_enabled: true,
+    },
+    {
+      name: 'Supabase Remote (Ashby)',
+      connector_type: 'ashby',
+      base_url: 'https://jobs.ashbyhq.com/supabase',
+      config: { boardName: 'supabase', companyName: 'Supabase' },
       schedule_interval: 'daily',
       is_enabled: true,
     },
@@ -741,12 +797,134 @@ export async function seedDefaultJobSources(userId: string) {
     },
   ];
 
+  const existingNames = new Set(existing.map((e) => e.name.toLowerCase()));
   for (const src of defaults) {
-    if (!existingTypes.has(src.connector_type)) {
+    if (!existingNames.has(src.name.toLowerCase())) {
       await createJobSource(userId, src);
     }
   }
   return listJobSources(userId);
+}
+
+export async function cleanupExistingHtmlDescriptions(userId?: string): Promise<number> {
+  const db = getDb();
+  const rows = userId
+    ? await db.query<{ id: string; description: string }>(`SELECT id, description FROM jobs WHERE user_id = $1`, [userId])
+    : await db.query<{ id: string; description: string }>(`SELECT id, description FROM jobs`);
+
+  let cleanedCount = 0;
+  for (const r of rows) {
+    if (/<[a-z/][^>]*>|&lt;|&gt;|&amp;|&nbsp;|&quot;/i.test(r.description)) {
+      const cleaned = stripHtml(r.description);
+      if (cleaned !== r.description) {
+        await db.execute(`UPDATE jobs SET description = $1, updated_at = $2 WHERE id = $3`, [
+          cleaned,
+          new Date().toISOString(),
+          r.id,
+        ]);
+        cleanedCount++;
+      }
+    }
+  }
+  return cleanedCount;
+}
+
+export async function syncCompanyWatchlist(
+  userId: string,
+  options: { entryLevelOnly?: boolean; devOnly?: boolean } = {}
+) {
+  const existingSources = await listJobSources(userId);
+  const sourceByName = new Map(existingSources.map((s) => [s.name.toLowerCase(), s]));
+
+  let companiesChecked = 0;
+  let totalFetched = 0;
+  let newJobsCreated = 0;
+  const newEntries: Array<{ title: string; company: string; source: string; url: string }> = [];
+  const errors: Array<{ company: string; error: string }> = [];
+
+  for (const company of COMPANY_CAREER_WATCHLIST) {
+    companiesChecked++;
+    try {
+      let src = sourceByName.get(company.name.toLowerCase());
+      if (!src) {
+        src = await createJobSource(userId, {
+          name: company.name,
+          connector_type: company.connector_type,
+          base_url: company.careers_url,
+          config: company.config,
+          schedule_interval: 'daily',
+          is_enabled: true,
+        });
+        sourceByName.set(company.name.toLowerCase(), src);
+      }
+
+      const connector = getConnector(company.connector_type);
+      const items = await connector.discoverJobs({ limit: 35 }, company.config);
+      totalFetched += items.length;
+
+      for (const item of items) {
+        const cleanDesc = stripHtml(item.description);
+        const normalizedItem = { ...item, description: cleanDesc };
+        const parsed = await parseJobDescription(userId, normalizedItem.title, cleanDesc, normalizedItem.location);
+
+        if (options.entryLevelOnly) {
+          const fresher = isFresherJob({
+            title: normalizedItem.title,
+            description: cleanDesc,
+            experience_min_years: parsed.parsed.experience_min_years,
+            experience_requirement: parsed.parsed.experience_requirement,
+            employment_type: normalizedItem.employmentType,
+          });
+          if (!fresher) continue;
+        }
+        if (options.devOnly) {
+          const isDev = isSoftwareDeveloperJob({
+            title: normalizedItem.title,
+            description: cleanDesc,
+            required_skills: parsed.parsed.required_skills,
+          });
+          if (!isDev) continue;
+        }
+
+        const res = await ingestNormalizedJob(userId, normalizedItem, src.id);
+        if (res.action === 'created') {
+          newJobsCreated++;
+          newEntries.push({
+            title: res.job.title,
+            company: res.job.company_name,
+            source: res.job.primary_source,
+            url: res.job.application_url,
+          });
+        }
+      }
+    } catch (err) {
+      errors.push({
+        company: company.name,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  if (newJobsCreated > 0) {
+    await createNotification({
+      userId,
+      type: 'watchlist_discovery',
+      title: `Watchlist found ${newJobsCreated} new ${options.entryLevelOnly ? 'entry-level ' : ''}job(s)`,
+      message: newEntries
+        .slice(0, 4)
+        .map((e) => `${e.title} @ ${e.company}`)
+        .join(', '),
+      metadata: { newJobsCreated, sample: newEntries.slice(0, 5) },
+    });
+  }
+
+  return {
+    companiesChecked,
+    totalFetched,
+    newJobsCreated,
+    newEntries,
+    errors,
+  };
 }
 
 export async function updateJobSource(

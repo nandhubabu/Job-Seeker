@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { COMPANY_CAREER_WATCHLIST } from '../../config/companyWatchlist';
 import { listSupportedConnectorTypes } from '../../connectors/registry';
 import { asyncHandler, requireAuth, type AuthenticatedRequest } from '../../middleware/auth';
 import {
@@ -7,6 +8,7 @@ import {
   getSourceSyncLogs,
   listJobSources,
   seedDefaultJobSources,
+  syncCompanyWatchlist,
   syncJobSource,
   updateJobSource,
 } from '../../services/discoveryService';
@@ -38,6 +40,33 @@ router.post(
   })
 );
 
+router.get(
+  '/watchlist',
+  asyncHandler<AuthenticatedRequest>(async (_req, res) => {
+    res.json({ items: COMPANY_CAREER_WATCHLIST });
+  })
+);
+
+const watchlistSyncSchema = z.object({
+  entry_level_only: z.boolean().optional(),
+  dev_only: z.boolean().optional(),
+});
+
+router.post(
+  '/sync-watchlist',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const body = watchlistSyncSchema.parse(req.body ?? {});
+    const result = await syncCompanyWatchlist(req.userId, {
+      entryLevelOnly: body.entry_level_only ?? true,
+      devOnly: body.dev_only ?? true,
+    });
+    if (result.newJobsCreated > 0) {
+      await recalculateAllMatches(req.userId);
+    }
+    res.json(result);
+  })
+);
+
 const createSourceSchema = z.object({
   name: z.string().min(1).max(120),
   connector_type: z.enum([
@@ -47,6 +76,8 @@ const createSourceSchema = z.object({
     'adzuna',
     'remotive',
     'arbeitnow',
+    'himalayas',
+    'jobicy',
     'technopark',
     'infopark',
     'url_import',

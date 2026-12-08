@@ -61,8 +61,8 @@ export class RemotiveConnector implements JobConnector {
     if (params.keywords || params.title) {
       qs.set('search', [params.title, params.keywords].filter(Boolean).join(' '));
     }
-    const category = typeof sourceConfig.category === 'string' ? sourceConfig.category : '';
-    if (category) qs.set('category', category);
+    const category = typeof sourceConfig.category === 'string' && sourceConfig.category ? sourceConfig.category : 'software-dev';
+    qs.set('category', category);
 
     const url = `https://remotive.com/api/remote-jobs?${qs.toString()}`;
     const res = await fetchWithRetry(url);
