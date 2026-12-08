@@ -43,7 +43,7 @@ router.get(
 );
 
 const providerSaveSchema = z.object({
-  provider: z.enum(['openai', 'gemini', 'anthropic', 'ollama']),
+  provider: z.enum(['openai', 'cloudflare', 'gemini', 'anthropic', 'ollama']),
   api_key: z.string().optional(),
   base_url: z.string().optional(),
   is_enabled: z.boolean().optional(),
@@ -87,7 +87,7 @@ router.delete(
 );
 
 const testProviderSchema = z.object({
-  provider: z.enum(['openai', 'gemini', 'anthropic', 'ollama', 'heuristic']),
+  provider: z.enum(['openai', 'cloudflare', 'gemini', 'anthropic', 'ollama', 'heuristic']),
   model_name: z.string().min(1),
 });
 
@@ -144,9 +144,9 @@ const updateConfigSchema = z.object({
     'match_explainer',
     'application_assistant',
   ]),
-  provider: z.enum(['openai', 'gemini', 'anthropic', 'ollama', 'heuristic']),
+  provider: z.enum(['openai', 'cloudflare', 'gemini', 'anthropic', 'ollama', 'heuristic']),
   model_name: z.string().min(1).max(120),
-  fallback_provider: z.enum(['openai', 'gemini', 'anthropic', 'ollama', 'heuristic']).optional(),
+  fallback_provider: z.enum(['openai', 'cloudflare', 'gemini', 'anthropic', 'ollama', 'heuristic']).optional(),
   fallback_model: z.string().max(120).optional(),
   is_enabled: z.boolean().optional(),
   temperature: z.number().min(0).max(2).optional(),

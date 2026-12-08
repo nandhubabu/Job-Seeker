@@ -51,6 +51,17 @@ const envSchema = z.object({
   HTTP_REQUEST_TIMEOUT_MS: z.coerce.number().positive().default(20000),
   AI_REQUEST_TIMEOUT_MS: z.coerce.number().positive().default(45000),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().positive().default(120),
+
+  SMTP_HOST: z.string().default(''),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(465),
+  SMTP_SECURE: z
+    .string()
+    .optional()
+    .transform((v) => v !== 'false'),
+  SMTP_USER: z.string().default(''),
+  SMTP_PASS: z.string().default(''),
+  SMTP_FROM_NAME: z.string().default('AI Job Seeker Platform'),
+  SMTP_FROM_EMAIL: z.string().default(''),
 });
 
 export type AppEnv = z.infer<typeof envSchema> & {

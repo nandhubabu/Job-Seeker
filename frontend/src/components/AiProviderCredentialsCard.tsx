@@ -4,8 +4,9 @@ import { aiApi, extractErrorMessage, settingsApi } from '../services/api';
 import type { AIProviderStatus } from '../types/api';
 
 const DEFAULT_MODEL_BY_PROVIDER: Record<string, string> = {
-  gemini: 'gemini-2.0-flash',
+  gemini: 'gemini-3-flash-preview',
   openai: 'gpt-4o-mini',
+  cloudflare: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
   anthropic: 'claude-3-5-haiku-latest',
   ollama: 'llama3.2',
   heuristic: 'deterministic-v1',
@@ -222,6 +223,7 @@ export function AiProviderCredentialsCard({
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             >
               <option value="openai">OpenAI / Compatible (Groq, OpenRouter)</option>
+              <option value="cloudflare">Cloudflare Workers AI</option>
               <option value="gemini">Google Gemini</option>
               <option value="anthropic">Anthropic Claude</option>
               <option value="ollama">Ollama (Local / Custom URL)</option>

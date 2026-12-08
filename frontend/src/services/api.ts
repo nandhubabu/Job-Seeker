@@ -62,6 +62,30 @@ export const authApi = {
     api.post<{ user: User; token: string }>('/auth/register', payload).then((r) => r.data),
   login: (payload: { email: string; password: string }) =>
     api.post<{ user: User; token: string }>('/auth/login', payload).then((r) => r.data),
+  forgotPassword: (email: string) =>
+    api
+      .post<{ ok: true; delivery: 'email'; expiresMinutes: number; message: string }>(
+        '/auth/forgot-password',
+        { email }
+      )
+      .then((r) => r.data),
+  verifyResetCode: (payload: { email: string; code: string }) =>
+    api.post<{ valid: true; expiresAt: string }>('/auth/verify-reset-code', payload).then((r) => r.data),
+  resetPassword: (payload: { email: string; code: string; newPassword: string }) =>
+    api.post<{ ok: true; message: string }>('/auth/reset-password', payload).then((r) => r.data),
+  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+    api.post<{ ok: true; message: string }>('/auth/change-password', payload).then((r) => r.data),
+  emailAuthStatus: () =>
+    api
+      .get<{
+        systemSmtpConfigured: boolean;
+        userSmtpConfigured: boolean;
+        passwordRecoveryReady: boolean;
+        activeChannel: 'system_smtp' | 'user_smtp' | 'unconfigured';
+      }>('/auth/email-auth-status')
+      .then((r) => r.data),
+  recoveryStatus: () =>
+    api.get<{ universalEmailReady: boolean }>('/auth/recovery-status').then((r) => r.data),
   me: () => api.get<{ user: User }>('/auth/me').then((r) => r.data.user),
   exportData: () => api.get('/auth/export-data').then((r) => r.data),
   deleteAccount: () => api.delete('/auth/account').then((r) => r.data),
@@ -197,6 +221,29 @@ export const settingsApi = {
     from_email?: string;
   }) => api.put<{ smtp: SmtpSettingsMasked }>('/settings/smtp', payload).then((r) => r.data.smtp),
   testSmtp: () => api.post<{ ok: boolean; message: string }>('/settings/smtp/test').then((r) => r.data),
+  getUniversalEmail: () =>
+    api
+      .get<{ smtp: SmtpSettingsMasked & { source: 'db' | 'env' | 'none' } }>('/settings/universal-email')
+      .then((r) => r.data.smtp),
+  saveUniversalEmail: (payload: {
+    smtp_host: string;
+    smtp_port: number;
+    smtp_secure: boolean;
+    smtp_user: string;
+    smtp_pass?: string;
+    from_name?: string;
+    from_email?: string;
+  }) =>
+    api
+      .put<{ smtp: SmtpSettingsMasked & { source: 'db' | 'env' | 'none' } }>('/settings/universal-email', payload)
+      .then((r) => r.data.smtp),
+  testUniversalEmail: () => api.post<{ ok: boolean; message: string }>('/settings/universal-email/test').then((r) => r.data),
+  clearUniversalEmail: () =>
+    api
+      .delete<{ cleared: boolean; smtp: SmtpSettingsMasked & { source: 'db' | 'env' | 'none' } }>(
+        '/settings/universal-email'
+      )
+      .then((r) => r.data),
   getAiProviders: () => api.get<{ providers: AIProviderStatus[] }>('/settings/ai-providers').then((r) => r.data.providers),
   saveAiProvider: (payload: { provider: string; api_key?: string; base_url?: string; is_enabled?: boolean }) =>
     api.put<{ saved: boolean; provider: string; status: AIProviderStatus }>('/settings/ai-providers', payload).then((r) => r.data),

@@ -121,26 +121,31 @@ export async function generateSemanticEmbeddingForUser(
       [userId, 'embeddings']
     );
 
-    if (cfg && parseBoolColumn(cfg.is_enabled) && (cfg.provider === 'openai' || cfg.provider === 'ollama')) {
+    if (
+      cfg &&
+      parseBoolColumn(cfg.is_enabled) &&
+      (cfg.provider === 'openai' || cfg.provider === 'cloudflare' || cfg.provider === 'ollama')
+    ) {
       const env = getEnv();
       const creds = await getUserProviderCredentials(userId, cfg.provider);
       const timeoutMs = Number(cfg.timeout_ms ?? 15000);
 
-      if (cfg.provider === 'openai') {
-        const apiKey = creds?.apiKey || env.OPENAI_API_KEY;
-        const baseUrl = (creds?.baseUrl || env.OPENAI_BASE_URL).replace(/\/+$/, '');
+      if (cfg.provider === 'openai' || cfg.provider === 'cloudflare') {
+        const apiKey = creds?.apiKey || (cfg.provider === 'openai' ? env.OPENAI_API_KEY : '');
+        const baseUrl = (creds?.baseUrl || (cfg.provider === 'openai' ? env.OPENAI_BASE_URL : '')).replace(/\/+$/, '');
+        const defaultEmbModel = cfg.provider === 'cloudflare' ? '@cf/baai/bge-large-en-v1.5' : 'text-embedding-3-small';
         if (apiKey && baseUrl) {
           const res = await fetch(`${baseUrl}/embeddings`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-            body: JSON.stringify({ model: cfg.model_name || 'text-embedding-3-small', input: cleanText.slice(0, 6000) }),
+            body: JSON.stringify({ model: cfg.model_name || defaultEmbModel, input: cleanText.slice(0, 6000) }),
             signal: AbortSignal.timeout(timeoutMs),
           });
           if (res.ok) {
             const payload = (await res.json()) as { data?: Array<{ embedding?: number[] }> };
             const emb = payload.data?.[0]?.embedding;
             if (Array.isArray(emb) && emb.length > 0) {
-              return { vector: normalizeVector(emb), provider: 'openai', modelName: cfg.model_name, usedFallback: false };
+              return { vector: normalizeVector(emb), provider: cfg.provider, modelName: cfg.model_name, usedFallback: false };
             }
           } else {
             const msg = redactProviderSecrets(`Embeddings HTTP ${res.status}`, creds);

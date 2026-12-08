@@ -24,6 +24,8 @@ coverage/
 *.sqlite3
 *.db-wal
 *.db-shm
+*.log
+npm-debug.log*
 storage/resumes/*
 !storage/resumes/.gitkeep
 storage/documents/*

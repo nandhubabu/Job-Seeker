@@ -13,9 +13,13 @@ import {
   type ConfigurableAIProvider,
 } from '../../services/aiProviderService';
 import {
+  clearUniversalSmtpSettings,
   getSmtpSettingsMasked,
+  getUniversalSmtpMasked,
   saveSmtpSettings,
+  saveUniversalSmtpSettings,
   testSmtpConnection,
+  testUniversalSmtpConnection,
 } from '../../services/emailService';
 
 const router = Router();
@@ -61,6 +65,40 @@ router.post(
 );
 
 router.get(
+  '/universal-email',
+  asyncHandler<AuthenticatedRequest>(async (_req, res) => {
+    const smtp = await getUniversalSmtpMasked();
+    res.json({ smtp });
+  })
+);
+
+router.put(
+  '/universal-email',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const body = smtpSchema.parse(req.body);
+    const smtp = await saveUniversalSmtpSettings(req.userId, body);
+    res.json({ smtp });
+  })
+);
+
+router.post(
+  '/universal-email/test',
+  asyncHandler<AuthenticatedRequest>(async (_req, res) => {
+    const result = await testUniversalSmtpConnection();
+    res.json(result);
+  })
+);
+
+router.delete(
+  '/universal-email',
+  asyncHandler<AuthenticatedRequest>(async (_req, res) => {
+    await clearUniversalSmtpSettings();
+    const smtp = await getUniversalSmtpMasked();
+    res.json({ cleared: true, smtp });
+  })
+);
+
+router.get(
   '/ai-providers',
   asyncHandler<AuthenticatedRequest>(async (req, res) => {
     const providers = await getProviderStatusesWriteOnly(req.userId);
@@ -69,7 +107,7 @@ router.get(
 );
 
 const aiProviderSchema = z.object({
-  provider: z.enum(['openai', 'gemini', 'anthropic', 'ollama']),
+  provider: z.enum(['openai', 'cloudflare', 'gemini', 'anthropic', 'ollama']),
   api_key: z.string().optional(),
   base_url: z.string().optional(),
   is_enabled: z.boolean().optional(),

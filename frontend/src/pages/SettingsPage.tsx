@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Clock, Download, Mail, Play, Save, Trash2 } from 'lucide-react';
 import { AiProviderCredentialsCard } from '../components/AiProviderCredentialsCard';
 import { ErrorBanner, PageHeader } from '../components/Badges';
+import { PasswordSecurityCard } from '../components/PasswordSecurityCard';
 import { useAuth } from '../contexts/AuthContext';
 import { analyticsApi, authApi, extractErrorMessage, settingsApi } from '../services/api';
 
@@ -16,6 +17,7 @@ export function SettingsPage() {
   const [maskedPass, setMaskedPass] = useState('');
   const [fromName, setFromName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [smtpRefreshKey, setSmtpRefreshKey] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,6 +53,7 @@ export function SettingsPage() {
       });
       setSmtpPass('');
       setMaskedPass(saved.masked_pass);
+      setSmtpRefreshKey((k) => k + 1);
       setMessage('Saved encrypted SMTP settings.');
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -125,6 +128,16 @@ export function SettingsPage() {
           onError={(msg) => setError(msg || null)}
         />
       </div>
+
+      <PasswordSecurityCard
+        userEmail={user?.email || ''}
+        smtpRefreshKey={smtpRefreshKey}
+        onSuccess={(msg) => {
+          setError(null);
+          setMessage(msg || null);
+        }}
+        onError={(msg) => setError(msg || null)}
+      />
 
       <form onSubmit={handleSaveSmtp} className="mb-6 rounded-xl border border-slate-200 bg-white p-6">
         <h2 className="mb-2 flex items-center gap-2 text-base font-semibold text-slate-900">

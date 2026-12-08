@@ -1,6 +1,6 @@
 import { getEnv } from '../config/env';
 
-export type AIProviderName = 'openai' | 'gemini' | 'anthropic' | 'ollama' | 'heuristic';
+export type AIProviderName = 'openai' | 'cloudflare' | 'gemini' | 'anthropic' | 'ollama' | 'heuristic';
 
 export interface LLMCallInput {
   systemPrompt: string;
@@ -26,6 +26,7 @@ export interface LLMCallResult {
 const COST_PER_1K_TOKENS_USD: Record<string, { input: number; output: number }> = {
   'gpt-4o-mini': { input: 0.00015, output: 0.0006 },
   'gpt-4o': { input: 0.0025, output: 0.01 },
+  'gemini-3-flash-preview': { input: 0.0001, output: 0.0004 },
   'gemini-2.0-flash': { input: 0.0001, output: 0.0004 },
   'gemini-1.5-pro': { input: 0.00125, output: 0.005 },
   'claude-3-5-haiku-latest': { input: 0.0008, output: 0.004 },
@@ -55,21 +56,34 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
 }
 
 export class OpenAICompatibleAdapter implements LLMProviderAdapter {
-  public readonly providerName = 'openai' as const;
+  public readonly providerName: 'openai' | 'cloudflare';
+  private readonly defaultModel: string;
+
+  constructor(providerName: 'openai' | 'cloudflare' = 'openai', defaultModel = 'gpt-4o-mini') {
+    this.providerName = providerName;
+    this.defaultModel = defaultModel;
+  }
 
   isConfigured(): boolean {
-    return Boolean(getEnv().OPENAI_API_KEY);
+    return this.providerName === 'openai' && Boolean(getEnv().OPENAI_API_KEY);
   }
 
   async complete(input: LLMCallInput): Promise<LLMCallResult> {
     const env = getEnv();
-    const apiKey = input.apiKey || env.OPENAI_API_KEY;
+    const apiKey = input.apiKey || (this.providerName === 'openai' ? env.OPENAI_API_KEY : '');
     if (!apiKey) {
-      throw new Error('OPENAI_API_KEY is not configured');
+      throw new Error(`${this.providerName.toUpperCase()} API key is not configured`);
     }
-    const baseUrl = (input.baseUrl || env.OPENAI_BASE_URL).replace(/\/+$/, '');
+    const baseUrl = (input.baseUrl || (this.providerName === 'openai' ? env.OPENAI_BASE_URL : '')).replace(
+      /\/+$/,
+      ''
+    );
+    if (!baseUrl) {
+      throw new Error(`${this.providerName.toUpperCase()} base URL is not configured`);
+    }
+    const modelName = input.modelName || this.defaultModel;
     const body: Record<string, unknown> = {
-      model: input.modelName || 'gpt-4o-mini',
+      model: modelName,
       messages: [
         { role: 'system', content: input.systemPrompt },
         { role: 'user', content: input.userPrompt },
@@ -96,7 +110,7 @@ export class OpenAICompatibleAdapter implements LLMProviderAdapter {
 
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`OpenAI API HTTP ${res.status}: ${errText.slice(0, 300)}`);
+      throw new Error(`${this.providerName} API HTTP ${res.status}: ${errText.slice(0, 300)}`);
     }
 
     const json = (await res.json()) as {
@@ -109,11 +123,11 @@ export class OpenAICompatibleAdapter implements LLMProviderAdapter {
     const completionTokens = json.usage?.completion_tokens ?? 0;
     return {
       content,
-      provider: 'openai',
-      modelName: input.modelName,
+      provider: this.providerName,
+      modelName,
       promptTokens,
       completionTokens,
-      estimatedCostUsd: estimateCostUsd(input.modelName, promptTokens, completionTokens),
+      estimatedCostUsd: estimateCostUsd(modelName, promptTokens, completionTokens),
     };
   }
 }
@@ -131,7 +145,7 @@ export class GeminiAdapter implements LLMProviderAdapter {
     if (!apiKey) {
       throw new Error('GEMINI_API_KEY is not configured');
     }
-    const model = input.modelName || 'gemini-2.0-flash';
+    const model = input.modelName || 'gemini-3-flash-preview';
     const rawBase = (input.baseUrl || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
     const versionBase = rawBase.endsWith('/v1beta') || rawBase.endsWith('/v1') ? rawBase : `${rawBase}/v1beta`;
     const url = `${versionBase}/models/${encodeURIComponent(model)}:generateContent`;
@@ -302,7 +316,8 @@ export class OllamaAdapter implements LLMProviderAdapter {
 
 export function getProviderRegistry(): Record<Exclude<AIProviderName, 'heuristic'>, LLMProviderAdapter> {
   return {
-    openai: new OpenAICompatibleAdapter(),
+    openai: new OpenAICompatibleAdapter('openai', 'gpt-4o-mini'),
+    cloudflare: new OpenAICompatibleAdapter('cloudflare', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'),
     gemini: new GeminiAdapter(),
     anthropic: new AnthropicAdapter(),
     ollama: new OllamaAdapter(),

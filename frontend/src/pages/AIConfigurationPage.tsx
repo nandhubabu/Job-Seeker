@@ -21,8 +21,9 @@ interface ExecLog {
 }
 
 const DEFAULT_MODEL_BY_PROVIDER: Record<string, string> = {
-  gemini: 'gemini-2.0-flash',
+  gemini: 'gemini-3-flash-preview',
   openai: 'gpt-4o-mini',
+  cloudflare: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
   anthropic: 'claude-3-5-haiku-latest',
   ollama: 'llama3.2',
   heuristic: 'deterministic-v1',
@@ -131,7 +132,8 @@ export function AIConfigurationPage() {
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               >
                 <option value="heuristic">heuristic (Local Offline)</option>
-                <option value="openai">openai (OpenAI-Compatible)</option>
+                <option value="openai">openai (OpenAI-Compatible / Groq)</option>
+                <option value="cloudflare">cloudflare (Workers AI)</option>
                 <option value="gemini">gemini</option>
                 <option value="anthropic">anthropic</option>
                 <option value="ollama">ollama (Local LLM)</option>

@@ -6,9 +6,9 @@ import { decryptSecret, encryptSecret } from '../core/security';
 import { getDb, parseBoolColumn } from '../database/client';
 import { recordAuditLog } from './authService';
 
-export type ConfigurableAIProvider = 'openai' | 'gemini' | 'anthropic' | 'ollama';
+export type ConfigurableAIProvider = 'openai' | 'cloudflare' | 'gemini' | 'anthropic' | 'ollama';
 
-const CONFIGURABLE_PROVIDERS: ConfigurableAIProvider[] = ['openai', 'gemini', 'anthropic', 'ollama'];
+const CONFIGURABLE_PROVIDERS: ConfigurableAIProvider[] = ['openai', 'cloudflare', 'gemini', 'anthropic', 'ollama'];
 const ENC_PREFIX = 'enc:v1:';
 
 export interface WriteOnlyProviderStatus {
@@ -162,6 +162,7 @@ export async function getProviderStatusesWriteOnly(userId: string): Promise<Writ
       note: 'Built-in deterministic local NLP & scoring engine (always available)',
     },
     buildStatus('openai', reg.openai.isConfigured()),
+    buildStatus('cloudflare', reg.cloudflare.isConfigured()),
     buildStatus('gemini', reg.gemini.isConfigured()),
     buildStatus('anthropic', reg.anthropic.isConfigured()),
     buildStatus('ollama', reg.ollama.isConfigured()),
@@ -289,6 +290,8 @@ export async function uploadUserAiProviderConfig(
       const k = rawK.trim().toUpperCase();
       if (k === 'OPENAI_BASE_URL' || k === 'OPENAI_API_URL') setField('openai', 'base_url', rawV);
       else if (k === 'OPENAI_API_KEY') setField('openai', 'api_key', rawV);
+      else if (k === 'CLOUDFLARE_BASE_URL' || k === 'CLOUDFLARE_API_URL') setField('cloudflare', 'base_url', rawV);
+      else if (k === 'CLOUDFLARE_API_KEY' || k === 'CLOUDFLARE_API_TOKEN') setField('cloudflare', 'api_key', rawV);
       else if (k === 'GEMINI_BASE_URL' || k === 'GEMINI_API_URL') setField('gemini', 'base_url', rawV);
       else if (k === 'GEMINI_API_KEY') setField('gemini', 'api_key', rawV);
       else if (k === 'ANTHROPIC_BASE_URL' || k === 'ANTHROPIC_API_URL') setField('anthropic', 'base_url', rawV);

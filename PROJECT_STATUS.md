@@ -1,30 +1,24 @@
-# Project Status — Multi-Model AI Job Seeker Platform
+# Project Status — AI Job Seeker & Application Automation Platform
 
-Last updated: 2026-12-07
+Last updated: 2026-12-09
 
 ## Tech Stack
-- **Frontend:** React 18, Vite, TypeScript, Tailwind CSS, Lucide Icons, Axios, React Router, Recharts
-- **Backend:** Express.js, TypeScript, Zod, PostgreSQL (`pg` + `pgvector`) + built-in `node:sqlite` standalone adapter, `node-cron` scheduler
-- **File Processing:** `pdf-parse` (PDF), `mammoth` (DOCX read), `docx` (DOCX generate), `exceljs` (XLSX 8-sheet workbook + CSV)
+- **Frontend:** React 18, Vite 6, TypeScript, Tailwind CSS 4, Lucide Icons, Axios, React Router 7, Recharts
+- **Backend:** Express.js, TypeScript, Zod, PostgreSQL (`pg` + `pgvector`) + built-in `node:sqlite` standalone adapter, `node-cron`, `nodemailer`
+- **Document & Data Processing:** `pdf-parse` (PDF read), pure TypeScript PDF 1.4 writer (`pdfGenerator.ts`), `mammoth` (DOCX read), `docx` (DOCX generate), `exceljs` (8-sheet `.xlsx` + CSV)
 
-## Milestones
+## Implemented Milestones
 
-- [x] **Milestone 1:** Foundation, Dual-Dialect Database Schema & Migrations, Auth, Resume Intelligence (PDF/DOCX/TXT), Candidate Profile & Target-Role Profiles, Frontend Shell & Auth/Resume/Profile Pages
-- [x] **Milestone 2:** Multi-Source Job Discovery (Connector Interface, Adzuna, Greenhouse, Lever, Ashby, URL Importer), Normalization, Multi-Signal Duplicate Detection, Expiration Checks, Sync Logs, Scheduler
-- [x] **Milestone 3:** Multi-Model AI Orchestrator (Router, OpenAI-compatible, Gemini, Anthropic, Ollama, Heuristic Fallback, Token/Cost Logs), Skill Taxonomy, Embeddings, Reranking, Hybrid 6-Factor Matching & Eligibility
-- [x] **Milestone 4:** Job Tracker, Application Tracker, 8-Sheet Excel Workbook (XLSX with tables/filters/formulas/conditional formatting/dropdowns) & CSV Exports, Analytics
-- [x] **Milestone 5:** Application Assistant (Truthful Tailored Resume, Cover Letter, Q&A with confirmation flags, Document Versioning, DOCX Download)
-- [x] **Milestone 6:** Controlled Application Automation (Pre-submission review & approval gate, Auditable application events, Follow-up reminders)
-- [x] **Milestone 7:** Security Audit, Docker Compose, GitHub Actions CI, Documentation, Full Unit/Integration/E2E Verification
+- [x] **Core Foundation & Security:** Dual-dialect SQLite/PostgreSQL migrations (`001`–`006`), JWT + bcrypt auth, AES-256-GCM write-only secret storage, SSRF/path-traversal protection, audit logs, data export/delete.
+- [x] **Job Discovery & Watchlists:** Technopark, Infopark, Cyberpark, Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Remotive, Arbeitnow, Jobicy, Himalayas, RemoteOK, We Work Remotely, Adzuna, URL importer, `0–1 yr` / `0–2 yrs` & software-dev filtering, custom UI watchlist, automatic deadline expiry, and 30-minute scheduler.
+- [x] **Resume Intelligence & Multi-Template Resume Studio:** PDF/DOCX/TXT parsing, editable verified profile, 4 Resume Studio templates with live HTML preview, PDF export, and 1-click Save as Active Resume.
+- [x] **Multi-Model AI & Hybrid Matching:** Support for **Cloudflare Workers AI**, **OpenAI-compatible / Groq**, **Google Gemini**, **Anthropic Claude**, **Ollama**, and built-in **Heuristic** fallback; semantic vector embeddings; Top Missing Skills Roadmap.
+- [x] **HR Email Automation & Tracker:** Batch HR Email Queue, Gmail App Password / SMTP delivery with uploaded resume attachment, 7-day follow-up email drafts, Interview Prep packs, and 8-sheet Excel workbook exports.
+- [x] **Password Reset & Universal Email Auth:** Forgot password via 6-digit single-use email OTP (`password_reset_tokens`) and DB-backed encrypted Universal Email Sender (`system_smtp_settings`).
 
-## Required External Credentials (Optional / Configurable)
+## Optional External Credentials
 
-- `ADZUNA_APP_ID` / `ADZUNA_APP_KEY`: Needed only for Adzuna job discovery. (Greenhouse, Lever, and Ashby public boards require only board tokens.)
-- `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`: Optional cloud LLM providers; user-controlled and never sent without explicit provider activation.
-- `OLLAMA_BASE_URL`: Optional local LLM server (`ENABLE_OLLAMA=true`).
-- `DATABASE_URL`: PostgreSQL + pgvector in Docker/production (`DB_DIALECT=postgres`); `node:sqlite` (`DB_DIALECT=sqlite`) active for standalone local dev/tests.
-
-## Known Limitations / Notes
-
-- Docker Compose (`pgvector/pgvector:pg16` + Redis + backend + frontend) is configured and ready, but was not booted locally because the local Docker daemon was not running during verification.
-- Third-party automated ATS submission is intentionally restricted to explicit user confirmation (`user_confirmed_external`) unless an authorized employer submission API is configured.
+- `ADZUNA_APP_ID` / `ADZUNA_APP_KEY`: Optional for Adzuna job board discovery.
+- Cloud AI Providers (Cloudflare Workers AI, Groq/OpenAI, Gemini, Anthropic) & Ollama: Configured encrypted via **Settings** / **AI Configuration** UI or `.env`.
+- SMTP / Gmail App Password: Configured encrypted via **Settings** UI (**Universal Email Sender** & **Personal SMTP**) or `.env` `SMTP_*`.
+- `DATABASE_URL`: PostgreSQL + `pgvector` for containerized/production deployments (`DB_DIALECT=sqlite` active for local development/testing).

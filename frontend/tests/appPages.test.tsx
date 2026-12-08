@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../src/contexts/AuthContext';
 import { AnalyticsPage } from '../src/pages/AnalyticsPage';
 import { ApplicationTrackerPage } from '../src/pages/ApplicationTrackerPage';
+import { AuthPage } from '../src/pages/AuthPage';
 import { DashboardPage } from '../src/pages/DashboardPage';
 import { ExcelManagerPage } from '../src/pages/ExcelManagerPage';
 import { JobDiscoveryPage } from '../src/pages/JobDiscoveryPage';
@@ -410,5 +411,116 @@ describe('Frontend Pages: Dashboard, Resume Manager, Job Discovery, Tracker & Ex
 
     await waitFor(() => expect(screen.getByText('Docker')).toBeInTheDocument());
     expect(screen.getByText(/Plane: SDE Intern/i)).toBeInTheDocument();
+  });
+
+  it('supports Forgot Password email OTP flow in AuthPage and password security settings in SettingsPage', async () => {
+    vi.spyOn(apiModule, 'getAuthToken').mockReturnValue(null);
+    vi.spyOn(apiModule.authApi, 'recoveryStatus').mockResolvedValue({ universalEmailReady: true });
+    vi.spyOn(apiModule.settingsApi, 'getUniversalEmail').mockResolvedValue({
+      configured: false,
+      source: 'none',
+      smtp_host: 'smtp.gmail.com',
+      smtp_port: 465,
+      smtp_secure: true,
+      smtp_user: '',
+      masked_pass: '',
+      from_name: 'AI Job Seeker Platform',
+      from_email: '',
+    });
+    const saveUnivSpy = vi.spyOn(apiModule.settingsApi, 'saveUniversalEmail').mockResolvedValue({
+      configured: true,
+      source: 'db',
+      smtp_host: 'smtp.gmail.com',
+      smtp_port: 465,
+      smtp_secure: true,
+      smtp_user: 'universal@example.com',
+      masked_pass: 'abcd...mnop',
+      from_name: 'AI Job Seeker Platform',
+      from_email: 'universal@example.com',
+    });
+    const forgotSpy = vi.spyOn(apiModule.authApi, 'forgotPassword').mockResolvedValue({
+      ok: true,
+      delivery: 'email',
+      expiresMinutes: 15,
+      message: 'Verification code emailed.',
+    });
+    const resetSpy = vi.spyOn(apiModule.authApi, 'resetPassword').mockResolvedValue({
+      ok: true,
+      message: 'Password updated successfully.',
+    });
+
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <AuthPage />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Forgot password\?/i }));
+    const emailInput = screen.getByPlaceholderText('candidate@example.com');
+    fireEvent.change(emailInput, { target: { value: 'meera@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send Email Verification Code/i }));
+
+    await waitFor(() => expect(forgotSpy).toHaveBeenCalledWith('meera@example.com'));
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText(/Enter 6-digit code from your email/i)).toBeInTheDocument()
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/Enter 6-digit code from your email/i), {
+      target: { value: '482910' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Minimum 8 characters'), {
+      target: { value: 'NewSecret123!' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Repeat new password'), {
+      target: { value: 'NewSecret123!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Verify Code & Reset Password/i }));
+
+    await waitFor(() =>
+      expect(resetSpy).toHaveBeenCalledWith({
+        email: 'meera@example.com',
+        code: '482910',
+        newPassword: 'NewSecret123!',
+      })
+    );
+
+    vi.spyOn(apiModule.analyticsApi, 'schedulerStatus').mockResolvedValue({ active: false, isRunningCycle: false });
+    vi.spyOn(apiModule.settingsApi, 'getSmtp').mockResolvedValue({
+      configured: true,
+      smtp_host: 'smtp.gmail.com',
+      smtp_port: 465,
+      smtp_secure: true,
+      smtp_user: 'meera@example.com',
+      masked_pass: 'abcd...mnop',
+      from_name: 'Meera',
+      from_email: 'meera@example.com',
+    });
+    vi.spyOn(apiModule.settingsApi, 'getAiProviders').mockResolvedValue([]);
+    const statusSpy = vi.spyOn(apiModule.authApi, 'emailAuthStatus').mockResolvedValue({
+      systemSmtpConfigured: false,
+      userSmtpConfigured: true,
+      passwordRecoveryReady: true,
+      activeChannel: 'user_smtp',
+    });
+
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <SettingsPage />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(statusSpy).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByText(/Ready via Your Saved SMTP/i)).toBeInTheDocument());
+
+    const univEmailInput = screen.getByPlaceholderText('noreply-auth@gmail.com');
+    const univPassInput = screen.getAllByPlaceholderText('16-char Gmail App Password')[0];
+    fireEvent.change(univEmailInput, { target: { value: 'universal@example.com' } });
+    fireEvent.change(univPassInput, { target: { value: 'univ-pass-1234' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Universal Email/i }));
+    await waitFor(() => expect(saveUnivSpy).toHaveBeenCalled());
   });
 });

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import nodemailer from 'nodemailer';
 import { v4 as uuidv4 } from 'uuid';
+import { getEnv } from '../config/env';
 import { runRoutedTask } from '../ai/modelRouter';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../core/errors';
 import { decryptSecret, encryptSecret, maskSecret } from '../core/security';
@@ -143,6 +144,210 @@ export async function saveSmtpSettings(
   }
 
   return getSmtpSettingsMasked(userId);
+}
+
+const UNIVERSAL_SMTP_ROW_ID = 'default';
+
+interface UniversalSmtpRow {
+  id: string;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_secure: unknown;
+  smtp_user: string;
+  encrypted_smtp_pass: string;
+  from_name: string;
+  from_email: string;
+}
+
+async function getRawUniversalSmtpRow(): Promise<UniversalSmtpRow | null> {
+  const db = getDb();
+  return db.queryOne<UniversalSmtpRow>(
+    `SELECT * FROM system_smtp_settings WHERE id = $1`,
+    [UNIVERSAL_SMTP_ROW_ID]
+  );
+}
+
+export async function getUniversalSmtpMasked(): Promise<
+  SmtpSettingsMasked & { source: 'db' | 'env' | 'none' }
+> {
+  const row = await getRawUniversalSmtpRow();
+  if (row) {
+    const pass = row.encrypted_smtp_pass ? decryptSecret(row.encrypted_smtp_pass) : '';
+    if (row.smtp_host && row.smtp_user && pass) {
+      return {
+        configured: true,
+        source: 'db',
+        smtp_host: row.smtp_host,
+        smtp_port: Number(row.smtp_port),
+        smtp_secure: parseBoolColumn(row.smtp_secure),
+        smtp_user: row.smtp_user,
+        masked_pass: maskSecret(pass),
+        from_name: row.from_name || 'AI Job Seeker Platform',
+        from_email: row.from_email || row.smtp_user,
+      };
+    }
+  }
+
+  const env = getEnv();
+  if (env.SMTP_HOST.trim() && env.SMTP_USER.trim() && env.SMTP_PASS.trim()) {
+    return {
+      configured: true,
+      source: 'env',
+      smtp_host: env.SMTP_HOST.trim(),
+      smtp_port: env.SMTP_PORT,
+      smtp_secure: env.SMTP_SECURE,
+      smtp_user: env.SMTP_USER.trim(),
+      masked_pass: maskSecret(env.SMTP_PASS),
+      from_name: env.SMTP_FROM_NAME || 'AI Job Seeker Platform',
+      from_email: env.SMTP_FROM_EMAIL.trim() || env.SMTP_USER.trim(),
+    };
+  }
+
+  return {
+    configured: false,
+    source: 'none',
+    smtp_host: 'smtp.gmail.com',
+    smtp_port: 465,
+    smtp_secure: true,
+    smtp_user: '',
+    masked_pass: '',
+    from_name: 'AI Job Seeker Platform',
+    from_email: '',
+  };
+}
+
+export async function saveUniversalSmtpSettings(
+  updatedByUserId: string,
+  input: {
+    smtp_host: string;
+    smtp_port: number;
+    smtp_secure: boolean;
+    smtp_user: string;
+    smtp_pass?: string;
+    from_name?: string;
+    from_email?: string;
+  }
+): Promise<SmtpSettingsMasked & { source: 'db' | 'env' | 'none' }> {
+  const db = getDb();
+  const existing = await getRawUniversalSmtpRow();
+  const encPass =
+    input.smtp_pass !== undefined && input.smtp_pass.trim() !== ''
+      ? encryptSecret(input.smtp_pass.trim())
+      : existing?.encrypted_smtp_pass ?? '';
+
+  if (!encPass) {
+    throw new ValidationError('App Password / SMTP password is required when setting up Universal Email.');
+  }
+
+  const nowIso = new Date().toISOString();
+  const fromName = input.from_name?.trim() || existing?.from_name || 'AI Job Seeker Platform';
+  const fromEmail = input.from_email?.trim() || input.smtp_user.trim();
+
+  if (existing) {
+    await db.execute(
+      `UPDATE system_smtp_settings
+       SET smtp_host=$1, smtp_port=$2, smtp_secure=$3, smtp_user=$4, encrypted_smtp_pass=$5,
+           from_name=$6, from_email=$7, updated_by_user_id=$8, updated_at=$9
+       WHERE id=$10`,
+      [
+        input.smtp_host.trim(),
+        input.smtp_port,
+        input.smtp_secure,
+        input.smtp_user.trim(),
+        encPass,
+        fromName,
+        fromEmail,
+        updatedByUserId,
+        nowIso,
+        UNIVERSAL_SMTP_ROW_ID,
+      ]
+    );
+  } else {
+    await db.execute(
+      `INSERT INTO system_smtp_settings (id, smtp_host, smtp_port, smtp_secure, smtp_user, encrypted_smtp_pass, from_name, from_email, updated_by_user_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [
+        UNIVERSAL_SMTP_ROW_ID,
+        input.smtp_host.trim(),
+        input.smtp_port,
+        input.smtp_secure,
+        input.smtp_user.trim(),
+        encPass,
+        fromName,
+        fromEmail,
+        updatedByUserId,
+      ]
+    );
+  }
+
+  return getUniversalSmtpMasked();
+}
+
+export async function clearUniversalSmtpSettings(): Promise<void> {
+  const db = getDb();
+  await db.execute(`DELETE FROM system_smtp_settings WHERE id = $1`, [UNIVERSAL_SMTP_ROW_ID]);
+}
+
+async function resolveUniversalSmtpTransporter(): Promise<{
+  transporter: ReturnType<typeof nodemailer.createTransport>;
+  fromDisplay: string;
+  fromAddr: string;
+  smtpUser: string;
+  smtpHost: string;
+  smtpPort: number;
+} | null> {
+  const row = await getRawUniversalSmtpRow();
+  if (row && row.smtp_host && row.smtp_user && row.encrypted_smtp_pass) {
+    const pass = decryptSecret(row.encrypted_smtp_pass);
+    if (pass) {
+      return {
+        transporter: nodemailer.createTransport({
+          host: row.smtp_host,
+          port: Number(row.smtp_port),
+          secure: parseBoolColumn(row.smtp_secure),
+          auth: { user: row.smtp_user, pass },
+        }),
+        fromDisplay: row.from_name || 'AI Job Seeker Platform',
+        fromAddr: row.from_email || row.smtp_user,
+        smtpUser: row.smtp_user,
+        smtpHost: row.smtp_host,
+        smtpPort: Number(row.smtp_port),
+      };
+    }
+  }
+
+  const env = getEnv();
+  if (env.SMTP_HOST.trim() && env.SMTP_USER.trim() && env.SMTP_PASS.trim()) {
+    return {
+      transporter: nodemailer.createTransport({
+        host: env.SMTP_HOST.trim(),
+        port: env.SMTP_PORT,
+        secure: env.SMTP_SECURE,
+        auth: { user: env.SMTP_USER.trim(), pass: env.SMTP_PASS },
+      }),
+      fromDisplay: env.SMTP_FROM_NAME || 'AI Job Seeker Platform',
+      fromAddr: env.SMTP_FROM_EMAIL.trim() || env.SMTP_USER.trim(),
+      smtpUser: env.SMTP_USER.trim(),
+      smtpHost: env.SMTP_HOST.trim(),
+      smtpPort: env.SMTP_PORT,
+    };
+  }
+
+  return null;
+}
+
+export async function testUniversalSmtpConnection(): Promise<{ ok: boolean; message: string }> {
+  const resolved = await resolveUniversalSmtpTransporter();
+  if (!resolved) {
+    throw new ValidationError(
+      'Universal Email is not configured yet. Enter a sender email & App Password first.'
+    );
+  }
+  await resolved.transporter.verify();
+  return {
+    ok: true,
+    message: `Universal email connection verified for ${resolved.smtpUser} via ${resolved.smtpHost}:${resolved.smtpPort}`,
+  };
 }
 
 async function createSmtpTransporter(userId: string) {
@@ -571,4 +776,112 @@ export async function sendFollowUpEmail(
     sentTo: input.to.trim(),
     companyName: job.company_name,
   };
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export async function hasSystemSmtpConfig(): Promise<boolean> {
+  const universal = await getUniversalSmtpMasked();
+  return universal.configured;
+}
+
+export async function getEmailAuthDeliveryStatus(userId?: string): Promise<{
+  systemSmtpConfigured: boolean;
+  userSmtpConfigured: boolean;
+  passwordRecoveryReady: boolean;
+  activeChannel: 'system_smtp' | 'user_smtp' | 'unconfigured';
+}> {
+  const systemSmtpConfigured = await hasSystemSmtpConfig();
+  let userSmtpConfigured = false;
+  if (userId) {
+    const masked = await getSmtpSettingsMasked(userId);
+    userSmtpConfigured = masked.configured;
+  }
+  const activeChannel = systemSmtpConfigured
+    ? 'system_smtp'
+    : userSmtpConfigured
+      ? 'user_smtp'
+      : 'unconfigured';
+  return {
+    systemSmtpConfigured,
+    userSmtpConfigured,
+    passwordRecoveryReady: activeChannel !== 'unconfigured',
+    activeChannel,
+  };
+}
+
+export async function sendPasswordResetOtpEmail(params: {
+  userId: string;
+  toEmail: string;
+  fullName: string;
+  otpCode: string;
+  expiresMinutes: number;
+  resetUrl: string;
+}): Promise<{ channel: 'system_smtp' | 'user_smtp'; messageId: string }> {
+  let transporter: ReturnType<typeof nodemailer.createTransport>;
+  let fromDisplay: string;
+  let fromAddr: string;
+  let channel: 'system_smtp' | 'user_smtp';
+
+  const universal = await resolveUniversalSmtpTransporter();
+  if (universal) {
+    channel = 'system_smtp';
+    transporter = universal.transporter;
+    fromDisplay = universal.fromDisplay;
+    fromAddr = universal.fromAddr;
+  } else {
+    channel = 'user_smtp';
+    const userSmtp = await createSmtpTransporter(params.userId);
+    transporter = userSmtp.transporter;
+    fromDisplay = userSmtp.row.from_name || 'AI Job Seeker Platform';
+    fromAddr = userSmtp.row.from_email || userSmtp.row.smtp_user;
+  }
+
+  const safeName = escapeHtml(params.fullName || 'Candidate');
+  const safeUrl = escapeHtml(params.resetUrl);
+  const subject = 'Password Reset Verification Code - AI Job Seeker Platform';
+  const text = [
+    `Hi ${params.fullName || 'Candidate'},`,
+    '',
+    'We received a request to reset your password.',
+    `Your 6-digit email verification code is: ${params.otpCode}`,
+    `This code expires in ${params.expiresMinutes} minutes.`,
+    '',
+    `Or complete your reset directly at: ${params.resetUrl}`,
+    '',
+    'If you did not request this password reset, you can safely ignore this email.',
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; color: #0f172a; line-height: 1.6; max-width: 520px;">
+      <h2 style="margin-bottom: 8px; color: #312e81;">Password Reset Verification</h2>
+      <p>Hi ${safeName},</p>
+      <p>Use the 6-digit email authentication code below to reset your password:</p>
+      <div style="margin: 18px 0; padding: 14px 20px; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 8px; font-size: 26px; font-weight: bold; letter-spacing: 6px; color: #312e81; text-align: center;">
+        ${escapeHtml(params.otpCode)}
+      </div>
+      <p style="font-size: 13px; color: #475569;">This verification code expires in ${params.expiresMinutes} minutes and can only be used once.</p>
+      <p style="margin-top: 16px;">
+        <a href="${safeUrl}" style="display: inline-block; background: #4f46e5; color: #ffffff; text-decoration: none; padding: 10px 18px; border-radius: 6px; font-weight: 600;">Reset Password</a>
+      </p>
+      <p style="font-size: 12px; color: #64748b; margin-top: 18px;">If you did not request this change, ignore this message.</p>
+    </div>
+  `;
+
+  const info = await transporter.sendMail({
+    from: `"${fromDisplay}" <${fromAddr}>`,
+    to: params.toEmail,
+    subject,
+    text,
+    html,
+  });
+
+  return { channel, messageId: info.messageId || '' };
 }

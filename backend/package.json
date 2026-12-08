@@ -15,7 +15,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@types/pdfkit": "^0.17.7",
     "bcryptjs": "^2.4.3",
     "cheerio": "^1.0.0",
     "cors": "^2.8.5",
@@ -31,7 +30,6 @@
     "node-cron": "^3.0.3",
     "nodemailer": "^10.6.4",
     "pdf-parse": "^1.1.1",
-    "pdfkit": "^0.21.0",
     "pg": "^8.13.1",
     "redis": "^4.7.0",
     "uuid": "^11.0.3",
