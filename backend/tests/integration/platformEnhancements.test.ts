@@ -103,9 +103,17 @@ describe('Integration: Watchlist UI, Resume Studio, HR Queue, Follow-ups, Embedd
     const pdfRes = await request(app)
       .get(`/api/v1/resume-studio/drafts/${draftId}/pdf`)
       .set(authHeader)
-      .responseType('arraybuffer');
+      .buffer(true)
+      .parse((res, callback) => {
+        res.setEncoding('binary');
+        let raw = '';
+        res.on('data', (chunk) => {
+          raw += chunk;
+        });
+        res.on('end', () => callback(null, Buffer.from(raw, 'binary')));
+      });
     expect(pdfRes.status).toBe(200);
-    const parsedPdf = await pdfParse(Buffer.from(pdfRes.body));
+    const parsedPdf = await pdfParse(Uint8Array.from(pdfRes.body as Buffer) as unknown as Buffer);
     expect(parsedPdf.text).toContain('Arjun Menon');
     expect(parsedPdf.text).toContain('Campus Tracker');
 

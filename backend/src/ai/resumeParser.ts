@@ -122,7 +122,7 @@ export async function extractRawTextFromFile(filePath: string): Promise<string> 
     return buffer.toString('utf-8').replace(/\r\n/g, '\n').trim();
   }
   if (ext === '.pdf') {
-    const parsed = await pdfParse(buffer);
+    const parsed = await pdfParse(Uint8Array.from(buffer) as unknown as Buffer);
     return (parsed.text || '').replace(/\r\n/g, '\n').trim();
   }
   if (ext === '.docx') {
