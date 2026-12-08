@@ -22,7 +22,7 @@ async function main() {
 
   for (const user of users) {
     console.log(`\nScanning company watchlist for ${user.email}...`);
-    const result = await syncCompanyWatchlist(user.id, { entryLevelOnly: true });
+    const result = await syncCompanyWatchlist(user.id, { entryLevelOnly: true, devOnly: true });
     console.log(
       `Watchlist complete: checked=${result.companiesChecked}, fetched=${result.totalFetched}, newEntryDevJobs=${result.newJobsCreated}, errors=${result.errors.length}`
     );

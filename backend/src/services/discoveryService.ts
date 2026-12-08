@@ -859,8 +859,9 @@ export async function syncCompanyWatchlist(
       }
 
       const connector = getConnector(company.connector_type);
-      const items = await connector.discoverJobs({ limit: 35 }, company.config);
+      const items = await connector.discoverJobs({ limit: 20 }, company.config);
       totalFetched += items.length;
+      let companyCreated = 0;
 
       for (const item of items) {
         const cleanDesc = stripHtml(item.description);
@@ -889,6 +890,7 @@ export async function syncCompanyWatchlist(
         const res = await ingestNormalizedJob(userId, normalizedItem, src.id);
         if (res.action === 'created') {
           newJobsCreated++;
+          companyCreated++;
           newEntries.push({
             title: res.job.title,
             company: res.job.company_name,
@@ -897,10 +899,17 @@ export async function syncCompanyWatchlist(
           });
         }
       }
+
+      const nowIso = new Date().toISOString();
+      await getDb().execute(
+        `UPDATE job_sources SET last_synced_at=$1, last_status=$2, last_error=$3, jobs_discovered_count=jobs_discovered_count+$4, updated_at=$5 WHERE id=$6`,
+        [nowIso, 'success', '', companyCreated, nowIso, src.id]
+      );
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
       errors.push({
         company: company.name,
-        error: err instanceof Error ? err.message : String(err),
+        error: errMsg,
       });
     }
   }
