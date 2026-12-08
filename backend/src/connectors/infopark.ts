@@ -83,8 +83,15 @@ export class InfoparkConnector implements JobConnector {
     const seenIds = new Set<string>();
 
     for (let page = 1; page <= maxPages; page++) {
-      const url = `https://infopark.in/companies/job-listing?page=${page}`;
-      const res = await fetchWithRetry(url, { headers: { Accept: 'text/html' } });
+      const url = page === 1
+        ? 'https://infopark.in/companies/job-listing'
+        : `https://infopark.in/companies/job-listing?page=${page}`;
+      const res = await fetchWithRetry(url, {
+        headers: {
+          Accept: 'text/html',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        },
+      });
       if (!res.ok) {
         if (page === 1) throw new Error(`Infopark job listing HTTP ${res.status}`);
         break;
@@ -144,9 +151,19 @@ export class InfoparkConnector implements JobConnector {
     }
 
     const results: NormalizedJobPayload[] = [];
+    let detailFetched = 0;
     for (const c of rawCards) {
-      // Enrich detail page for HR contact email & full qualifications
-      const detail = await this.fetchInfoparkDetail(c.applyHref);
+      // Enrich detail page for HR contact email & full qualifications (polite rate limit)
+      const isCandidateRelevant =
+        /fresher|intern|trainee|dev|software|python|react|node|java|ai|ml|qa|engineer|0\s*-/i.test(
+          `${c.title} ${c.expText}`
+        );
+      let detail = { fullDescription: '', contactEmail: '' };
+      if (isCandidateRelevant && detailFetched < 25) {
+        if (detailFetched > 0) await new Promise((r) => setTimeout(r, 250));
+        detail = await this.fetchInfoparkDetail(c.applyHref);
+        detailFetched++;
+      }
       const description = [
         detail.fullDescription || c.snippet,
         c.expText ? `Experience Requirement: ${c.expText}` : '',
