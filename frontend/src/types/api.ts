@@ -317,6 +317,9 @@ export interface JobSourceDto {
   last_status: string;
   last_error: string;
   jobs_discovered_count: number;
+  linked_jobs_count?: number;
+  last_sync_fetched?: number;
+  last_sync_duplicates?: number;
 }
 
 export interface ModelConfigDto {
@@ -329,6 +332,7 @@ export interface ModelConfigDto {
   is_enabled: boolean;
   temperature: number;
   max_tokens: number;
+  extra_config?: Record<string, unknown>;
 }
 
 export interface AnalyticsOverview {

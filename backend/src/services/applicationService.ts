@@ -209,6 +209,92 @@ export async function createApplication(
   return getApplicationById(userId, id);
 }
 
+/**
+ * Marks a job post as Already Applied (for external/prior applications) so it is
+ * tracked in Application Tracker and excluded from default job search results.
+ */
+export async function markJobAlreadyApplied(
+  userId: string,
+  jobId: string,
+  notes?: string
+): Promise<{ application: ApplicationDto; job: Awaited<ReturnType<typeof getJobById>> }> {
+  const db = getDb();
+  const job = await getJobById(userId, jobId);
+  const nowIso = new Date().toISOString();
+  const cleanNotes = notes?.trim() || '';
+
+  const existing = await db.queryOne<{ id: string; status: string; notes: string }>(
+    `SELECT id, status, notes FROM applications WHERE user_id = $1 AND job_id = $2`,
+    [userId, jobId]
+  );
+
+  let applicationId: string;
+  if (existing) {
+    applicationId = existing.id;
+    await db.execute(
+      `UPDATE applications
+       SET status = $1,
+           review_approved = $2,
+           approved_at = COALESCE(approved_at, $3),
+           applied_at = COALESCE(applied_at, $3),
+           notes = $4,
+           updated_at = $3
+       WHERE id = $5 AND user_id = $6`,
+      [
+        'Applied',
+        true,
+        nowIso,
+        cleanNotes || existing.notes || 'Marked as Already Applied',
+        applicationId,
+        userId,
+      ]
+    );
+    await addApplicationEvent(applicationId, 'marked_already_applied', existing.status, 'Applied', {
+      jobId,
+      company: job.company_name,
+    });
+  } else {
+    applicationId = uuidv4();
+    await db.execute(
+      `INSERT INTO applications (
+        id, user_id, job_id, status, submission_platform, application_url,
+        review_approved, approved_at, date_shortlisted, applied_at, notes
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [
+        applicationId,
+        userId,
+        jobId,
+        'Applied',
+        job.primary_source || 'External',
+        job.application_url || job.source_url || '',
+        true,
+        nowIso,
+        nowIso,
+        nowIso,
+        cleanNotes || 'Marked as Already Applied',
+      ]
+    );
+    await addApplicationEvent(applicationId, 'marked_already_applied', '', 'Applied', {
+      jobId,
+      company: job.company_name,
+    });
+  }
+
+  if (job.triage_status === 'new' || job.triage_status === 'review') {
+    await db.execute(`UPDATE jobs SET triage_status = $1, updated_at = $2 WHERE id = $3 AND user_id = $4`, [
+      'shortlisted',
+      nowIso,
+      jobId,
+      userId,
+    ]);
+  }
+
+  return {
+    application: await getApplicationById(userId, applicationId),
+    job: await getJobById(userId, jobId),
+  };
+}
+
 export async function updateApplication(
   userId: string,
   applicationId: string,

@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { getDb, parseBoolColumn, parseJsonColumn } from '../database/client';
 import { createLogger } from '../core/logger';
 import { getUserProviderCredentialsMap, redactProviderSecrets } from '../services/aiProviderService';
+import { AI_TASK_COMMANDS } from './prompts';
 import {
   type AIProviderName,
   type LLMCallInput,
@@ -143,7 +144,7 @@ export async function ensureDefaultModelConfigs(userId: string): Promise<ModelCo
           def.temperature,
           def.max_tokens,
           45000,
-          { description: def.description },
+          { description: def.description, default_command: AI_TASK_COMMANDS[def.task_name] },
         ]
       );
     }
@@ -153,7 +154,16 @@ export async function ensureDefaultModelConfigs(userId: string): Promise<ModelCo
     `SELECT * FROM model_configurations WHERE user_id = $1 AND task_name != $2 ORDER BY task_name ASC`,
     [userId, 'resume_generator']
   );
-  return rows.map(mapModelConfig);
+  return rows.map((row) => {
+    const mapped = mapModelConfig(row);
+    if (!mapped.extra_config.default_command) {
+      mapped.extra_config = {
+        ...mapped.extra_config,
+        default_command: AI_TASK_COMMANDS[mapped.task_name] || '',
+      };
+    }
+    return mapped;
+  });
 }
 
 function mapModelConfig(row: Record<string, unknown>): ModelConfigRecord {
@@ -235,6 +245,7 @@ export async function runRoutedTask<T>(options: {
   userId: string;
   taskName: AITaskName;
   prompt?: { systemPrompt: string; userPrompt: string; expectJson?: boolean };
+  promptOverrideKey?: 'custom_command' | 'mail_command';
   validate?: (raw: unknown) => T;
   heuristicFallback: () => Promise<T> | T;
   maxRetries?: number;
@@ -297,8 +308,22 @@ export async function runRoutedTask<T>(options: {
 
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
+        const customCmd =
+          typeof cfg.extra_config?.custom_command === 'string' ? cfg.extra_config.custom_command.trim() : '';
+        const mailCmd =
+          options.promptOverrideKey === 'mail_command' && typeof cfg.extra_config?.mail_command === 'string'
+            ? cfg.extra_config.mail_command.trim()
+            : '';
+        const combinedSystemPrompt = [
+          options.prompt.systemPrompt,
+          customCmd ? `Additional User Command for ${options.taskName}:\n${customCmd}` : '',
+          mailCmd ? `Additional User Auto-Mail Formatting Command:\n${mailCmd}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+
         const callInput: LLMCallInput = {
-          systemPrompt: options.prompt.systemPrompt,
+          systemPrompt: combinedSystemPrompt,
           userPrompt: options.prompt.userPrompt,
           modelName: target.modelName,
           temperature: cfg.temperature,

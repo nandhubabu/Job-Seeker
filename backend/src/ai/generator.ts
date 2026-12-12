@@ -1,5 +1,6 @@
 import { runRoutedTask } from './modelRouter';
 import { type CandidateMatchContext, type JobMatchInput } from './matcher';
+import { cleanAiPlainText, COVER_LETTER_COMMAND, INTERVIEW_PREP_COMMAND } from './prompts';
 
 export interface CoverLetterDraft {
   title: string;
@@ -50,8 +51,7 @@ export async function generateCoverLetterDraft(
     userId,
     taskName: 'application_assistant',
     prompt: {
-      systemPrompt:
-        'Write a concise, grounded, non-generic cover letter using ONLY verified candidate facts. Never fabricate experience or achievements. Return JSON {"content": "..."}.',
+      systemPrompt: COVER_LETTER_COMMAND,
       userPrompt: JSON.stringify({
         candidateName: candidate.fullName,
         skills: matchedSkills,
@@ -65,14 +65,15 @@ export async function generateCoverLetterDraft(
     },
     validate: (raw) => {
       const obj = raw as { content?: string };
-      return { content: typeof obj.content === 'string' && obj.content ? obj.content : fallbackLetter };
+      const cleaned = typeof obj.content === 'string' ? cleanAiPlainText(obj.content) : '';
+      return { content: cleaned || fallbackLetter };
     },
     heuristicFallback: () => ({ content: fallbackLetter }),
   });
 
   return {
     title: `Cover Letter - ${job.companyName} - ${job.title}`,
-    content: routed.data.content,
+    content: cleanAiPlainText(routed.data.content),
     modelUsed: routed.provider === 'heuristic' ? routed.modelName : `${routed.provider}:${routed.modelName}`,
   };
 }
@@ -207,8 +208,7 @@ export async function generateInterviewPrepPack(
     userId,
     taskName: 'application_assistant',
     prompt: {
-      systemPrompt:
-        'Generate 5 realistic interview questions & prep tips for the candidate and target role using ONLY verified candidate facts. Return JSON {"items": [{"category": "Technical"|"Project Deep Dive"|"Behavioral", "question": "...", "focusArea": "...", "preparationTip": "..."}]}.',
+      systemPrompt: INTERVIEW_PREP_COMMAND,
       userPrompt: JSON.stringify({
         jobTitle: job.title,
         company: job.companyName,

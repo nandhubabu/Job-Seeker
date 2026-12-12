@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { RefreshCw } from 'lucide-react';
+import { CheckCircle2, RefreshCw } from 'lucide-react';
 import {
   EligibilityBadge,
   EmptyState,
@@ -9,15 +9,17 @@ import {
   MatchScoreBadge,
   PageHeader,
 } from '../components/Badges';
-import { extractErrorMessage, matchesApi } from '../services/api';
+import { extractErrorMessage, jobsApi, matchesApi } from '../services/api';
 import type { JobMatchDto } from '../types/api';
 
 export function RecommendedJobsPage() {
   const [matches, setMatches] = useState<JobMatchDto[]>([]);
   const [fresherOnly, setFresherOnly] = useState(true);
   const [devOnly, setDevOnly] = useState(true);
+  const [hideApplied, setHideApplied] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
@@ -26,6 +28,7 @@ export function RecommendedJobsPage() {
       const items = await matchesApi.list({
         ...(fresherOnly ? { fresher_only: 'true' } : {}),
         ...(devOnly ? { dev_only: 'true' } : {}),
+        ...(hideApplied ? { exclude_applied: 'true' } : {}),
       });
       setMatches(items);
     } catch (err) {
@@ -37,7 +40,26 @@ export function RecommendedJobsPage() {
 
   useEffect(() => {
     void load();
-  }, [fresherOnly, devOnly]);
+  }, [fresherOnly, devOnly, hideApplied]);
+
+  const handleMarkAlreadyApplied = async (m: JobMatchDto) => {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await jobsApi.markApplied(m.job_id);
+      if (hideApplied) {
+        setMatches((prev) => prev.filter((item) => item.id !== m.id));
+      } else {
+        await load();
+      }
+      setMessage(`Marked '${m.job_title}' (${m.company_name}) as Already Applied — moved to Application Tracker.`);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleRecalculate = async () => {
     setBusy(true);
@@ -85,6 +107,15 @@ export function RecommendedJobsPage() {
               />
               Software / Dev Only
             </label>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={hideApplied}
+                onChange={(e) => setHideApplied(e.target.checked)}
+                className="rounded border-slate-400 text-slate-700"
+              />
+              Hide Already Applied
+            </label>
             <button
               type="button"
               disabled={busy}
@@ -99,6 +130,11 @@ export function RecommendedJobsPage() {
       />
 
       <ErrorBanner message={error} />
+      {message && (
+        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {message}
+        </div>
+      )}
 
       {loading ? (
         <LoadingState label="Ranking vacancies..." />
@@ -143,6 +179,14 @@ export function RecommendedJobsPage() {
                   ))}
                 </div>
                 <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleMarkAlreadyApplied(m)}
+                    className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700 hover:bg-emerald-100 disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Already Applied
+                  </button>
                   <button
                     type="button"
                     onClick={() => void handleOverride(m)}

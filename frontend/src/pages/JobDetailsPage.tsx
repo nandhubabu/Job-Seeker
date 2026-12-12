@@ -19,6 +19,7 @@ export function JobDetailsPage() {
   const [match, setMatch] = useState<JobMatchDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
@@ -71,7 +72,27 @@ export function JobDetailsPage() {
     }
   };
 
+  const handleMarkAlreadyApplied = async () => {
+    if (!id) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await jobsApi.markApplied(id);
+      setJob(res.job);
+      setMessage('Marked as Already Applied — added to Application Tracker and hidden from Job Discovery.');
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (loading || !job) return <LoadingState label="Loading job details..." />;
+
+  const isAlreadyApplied = ['Applied', 'Assessment', 'Interview', 'Offer', 'Rejected', 'Withdrawn'].includes(
+    job.application_status || ''
+  );
 
   return (
     <div>
@@ -91,6 +112,15 @@ export function JobDetailsPage() {
             </button>
             <button
               type="button"
+              disabled={busy || isAlreadyApplied}
+              onClick={handleMarkAlreadyApplied}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              {isAlreadyApplied ? `Already ${job.application_status}` : 'Already Applied'}
+            </button>
+            <button
+              type="button"
               disabled={busy || job.status === 'expired'}
               onClick={handleStartApplication}
               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
@@ -103,6 +133,11 @@ export function JobDetailsPage() {
       />
 
       <ErrorBanner message={error} />
+      {message && (
+        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {message}
+        </div>
+      )}
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <MatchScoreBadge score={match?.effective_score ?? job.match_score} />

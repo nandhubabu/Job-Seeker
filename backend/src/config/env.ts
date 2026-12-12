@@ -37,6 +37,9 @@ const envSchema = z.object({
   ADZUNA_APP_ID: z.string().default(''),
   ADZUNA_APP_KEY: z.string().default(''),
   ADZUNA_DEFAULT_COUNTRY: z.string().default('in'),
+  JSEARCH_API_KEY: z.string().default(''),
+  JSEARCH_HOST: z.string().default('jsearch.p.rapidapi.com'),
+  JOOBLE_API_KEY: z.string().default(''),
 
   OPENAI_API_KEY: z.string().default(''),
   OPENAI_BASE_URL: z.string().default('https://api.openai.com/v1'),

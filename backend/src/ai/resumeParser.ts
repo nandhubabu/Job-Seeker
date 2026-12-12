@@ -4,6 +4,7 @@ import mammoth from 'mammoth';
 import { z } from 'zod';
 import { extractSkillsFromText } from './skillsTaxonomy';
 import { runRoutedTask } from './modelRouter';
+import { AI_TASK_COMMANDS } from './prompts';
 
 // Import internal parser to avoid pdf-parse v1 index debug fixture read
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -533,8 +534,7 @@ export async function analyzeResumeFile(userId: string, filePath: string): Promi
     userId,
     taskName: 'resume_parser',
     prompt: {
-      systemPrompt:
-        'You are a strict resume parser. Extract ONLY facts explicitly stated in the resume text. NEVER invent skills, dates, companies, degrees, or project metrics. Return valid JSON matching the schema.',
+      systemPrompt: AI_TASK_COMMANDS.resume_parser,
       userPrompt: `Extract structured candidate JSON from this resume text:\n\n${rawText.slice(0, 12000)}`,
       expectJson: true,
     },

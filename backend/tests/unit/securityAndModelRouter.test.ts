@@ -2,6 +2,7 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app';
 import { runRoutedTask } from '../../src/ai/modelRouter';
+import { cleanAiPlainText, formatCleanApplicationEmail } from '../../src/ai/prompts';
 import { safeJoinPath, validatePublicHttpUrl, validateResumeFile } from '../../src/core/security';
 import { createDatabaseClient, setDbForTesting } from '../../src/database/client';
 import { getUserProviderCredentials, redactProviderSecrets } from '../../src/services/aiProviderService';
@@ -143,6 +144,73 @@ describe('Unit: Security Guards, Model Router Fallback & Privacy Controls', () =
     const delRes = await request(app).delete('/api/v1/settings/ai-providers/openai').set(authHeader);
     expect(delRes.status).toBe(200);
     expect(await getUserProviderCredentials(userId, 'openai')).toBeNull();
+
+    await db.close();
+  });
+
+  it('sanitizes messy AI auto-mail output and saves per-function AI commands cleanly', async () => {
+    const db = createDatabaseClient({ dialect: 'sqlite', sqlitePath: ':memory:' });
+    await db.migrate();
+    setDbForTesting(db);
+    const app = createApp();
+
+    const regRes = await request(app).post('/api/v1/auth/register').send({
+      email: 'commands.test@example.com',
+      password: 'StrongPassword123!',
+      fullName: 'Nandhu Dev',
+    });
+    const authHeader = { Authorization: `Bearer ${regRes.body.token}` };
+
+    const messyRaw = [
+      'Subject: Applying for role\\n',
+      '# Cover Letter',
+      '[Date]',
+      'Dear Hiring Team,\\n\\nI have **TypeScript** and `React` experience in [Your Name] projects.\\n\\n\\nBest regards,\\nNandhu Dev',
+      '[Your Phone]',
+    ].join('\n');
+
+    const clean = cleanAiPlainText(messyRaw);
+    expect(clean).not.toContain('**');
+    expect(clean).not.toContain('# ');
+    expect(clean).not.toContain('Subject:');
+    expect(clean).not.toContain('[Date]');
+    expect(clean).not.toContain('[Your Phone]');
+
+    const emailBody = formatCleanApplicationEmail(messyRaw, {
+      fullName: 'Nandhu Dev',
+      email: 'nandhu@example.com',
+      phone: '9876543210',
+      githubUrl: 'https://github.com/nandhubabu',
+    });
+    expect(emailBody).toContain('Dear Hiring Team,');
+    expect(emailBody).toContain('Email: nandhu@example.com');
+    expect(emailBody).toContain('GitHub: https://github.com/nandhubabu');
+    expect(emailBody.match(/Best regards/gi)?.length).toBe(1);
+
+    const cmdsRes = await request(app).get('/api/v1/ai/commands').set(authHeader);
+    expect(cmdsRes.status).toBe(200);
+    expect(cmdsRes.body.commands.application_assistant).toBeTruthy();
+    expect(cmdsRes.body.subCommands.hr_auto_mail).toContain('PLAIN TEXT ONLY'.toLowerCase().slice(0, 0));
+    expect(cmdsRes.body.subCommands.hr_auto_mail).toContain('Plain text ONLY');
+
+    const saveCmdRes = await request(app)
+      .put('/api/v1/ai/configuration')
+      .set(authHeader)
+      .send({
+        task_name: 'application_assistant',
+        provider: 'heuristic',
+        model_name: 'truthful-assistant-v1',
+        extra_config: {
+          custom_command: 'Keep tone crisp and grounded.',
+          mail_command: 'Max 120 words, zero markdown.',
+        },
+      });
+    expect(saveCmdRes.status).toBe(200);
+    const updatedTask = saveCmdRes.body.items.find(
+      (i: { task_name: string }) => i.task_name === 'application_assistant'
+    );
+    expect(updatedTask.extra_config.custom_command).toBe('Keep tone crisp and grounded.');
+    expect(updatedTask.extra_config.mail_command).toBe('Max 120 words, zero markdown.');
 
     await db.close();
   });

@@ -167,6 +167,10 @@ describe('Frontend Pages: Dashboard, Resume Manager, Job Discovery, Tracker & Ex
       ],
     });
     const triageSpy = vi.spyOn(apiModule.jobsApi, 'triage').mockResolvedValue({} as never);
+    const markAppliedSpy = vi.spyOn(apiModule.jobsApi, 'markApplied').mockResolvedValue({
+      application: { id: 'app-applied-1', status: 'Applied' } as never,
+      job: { id: 'job-1', application_status: 'Applied' } as never,
+    });
 
     render(
       <MemoryRouter>
@@ -175,12 +179,16 @@ describe('Frontend Pages: Dashboard, Resume Manager, Job Discovery, Tracker & Ex
     );
 
     await waitFor(() => expect(screen.getByText('TypeScript Engineer')).toBeInTheDocument());
-    expect(listSpy).toHaveBeenCalled();
+    expect(listSpy).toHaveBeenCalledWith(expect.objectContaining({ exclude_applied: 'true' }));
 
     fireEvent.click(screen.getByText('Save'));
     await waitFor(() => {
       expect(triageSpy).toHaveBeenCalledWith('job-1', { triage_status: 'saved' });
     });
+
+    fireEvent.click(screen.getByRole('button', { name: /Already Applied/i }));
+    await waitFor(() => expect(markAppliedSpy).toHaveBeenCalledWith('job-1'));
+    await waitFor(() => expect(screen.queryByText('TypeScript Engineer')).not.toBeInTheDocument());
   });
 
   it('supports approval and export workflows in ApplicationTrackerPage and ExcelManagerPage', async () => {

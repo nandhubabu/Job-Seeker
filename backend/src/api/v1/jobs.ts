@@ -14,6 +14,7 @@ import {
   verifyJobStatus,
 } from '../../services/discoveryService';
 import { matchJobForUser, recalculateAllMatches } from '../../services/matchingService';
+import { markJobAlreadyApplied } from '../../services/applicationService';
 
 const router = Router();
 router.use(requireAuth);
@@ -34,6 +35,7 @@ router.get(
       eligibility: typeof q.eligibility === 'string' ? q.eligibility : undefined,
       fresher_only: q.fresher_only === 'true',
       dev_only: q.dev_only === 'true',
+      exclude_applied: q.exclude_applied === 'true',
       sort_by: typeof q.sort_by === 'string' ? q.sort_by : undefined,
       limit: typeof q.limit === 'string' ? Number(q.limit) : undefined,
       offset: typeof q.offset === 'string' ? Number(q.offset) : undefined,
@@ -111,6 +113,7 @@ const searchSchema = z.object({
   eligibility: z.string().optional(),
   fresher_only: z.boolean().optional(),
   dev_only: z.boolean().optional(),
+  exclude_applied: z.boolean().optional(),
   sort_by: z.string().optional(),
 });
 
@@ -264,6 +267,19 @@ router.post(
   asyncHandler<AuthenticatedRequest>(async (req, res) => {
     const match = await matchJobForUser(req.userId, String(req.params.id));
     res.json({ match });
+  })
+);
+
+const markAppliedSchema = z.object({
+  notes: z.string().max(1000).optional(),
+});
+
+router.post(
+  '/:id/mark-applied',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const body = markAppliedSchema.parse(req.body ?? {});
+    const result = await markJobAlreadyApplied(req.userId, String(req.params.id), body.notes);
+    res.json(result);
   })
 );
 

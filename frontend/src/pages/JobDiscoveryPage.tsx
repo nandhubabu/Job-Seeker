@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bookmark, ExternalLink, Link2, Plus, RefreshCw, Search, XCircle } from 'lucide-react';
+import { Bookmark, CheckCircle2, ExternalLink, Link2, Plus, RefreshCw, Search, XCircle } from 'lucide-react';
 import {
   EligibilityBadge,
   EmptyState,
@@ -21,6 +21,7 @@ export function JobDiscoveryPage() {
   const [minScore, setMinScore] = useState('');
   const [fresherOnly, setFresherOnly] = useState(true);
   const [devOnly, setDevOnly] = useState(true);
+  const [hideApplied, setHideApplied] = useState(true);
   const [sortBy, setSortBy] = useState('highest_match');
   const [importUrl, setImportUrl] = useState('');
   const [showManual, setShowManual] = useState(false);
@@ -40,6 +41,7 @@ export function JobDiscoveryPage() {
         min_score: minScore || undefined,
         fresher_only: fresherOnly ? 'true' : undefined,
         dev_only: devOnly ? 'true' : undefined,
+        exclude_applied: hideApplied ? 'true' : undefined,
         sort_by: sortBy,
       });
       setJobs(res.items);
@@ -52,7 +54,28 @@ export function JobDiscoveryPage() {
 
   useEffect(() => {
     void load();
-  }, [sortBy, workMode, sourceFilter, fresherOnly, devOnly]);
+  }, [sortBy, workMode, sourceFilter, fresherOnly, devOnly, hideApplied]);
+
+  const handleMarkAlreadyApplied = async (job: JobDto) => {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await jobsApi.markApplied(job.id);
+      setJobs((prev) =>
+        hideApplied
+          ? prev.filter((item) => item.id !== job.id)
+          : prev.map((item) => (item.id === job.id ? { ...item, ...res.job, application_status: 'Applied' } : item))
+      );
+      setMessage(
+        `Marked '${job.title}' (${job.company_name}) as Already Applied — added to Application Tracker and hidden from Job Discovery.`
+      );
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleDiscover = async () => {
     setBusy(true);
@@ -223,15 +246,24 @@ export function JobDiscoveryPage() {
         </div>
         <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
           <option value="">All Sources</option>
+          <option value="jsearch">JSearch (LinkedIn / Indeed / Glassdoor)</option>
+          <option value="jooble">Jooble Portal Aggregator</option>
+          <option value="adzuna">Adzuna Jobs API</option>
           <option value="infopark">Infopark Kerala</option>
           <option value="technopark">Technopark Trivandrum</option>
+          <option value="cyberpark">UL CyberPark Kozhikode</option>
           <option value="himalayas">Himalayas Remote</option>
           <option value="jobicy">Jobicy Remote</option>
           <option value="remotive">Remotive Remote</option>
+          <option value="workingnomads">Working Nomads Remote</option>
+          <option value="weworkremotely">We Work Remotely</option>
+          <option value="remoteok">RemoteOK</option>
           <option value="arbeitnow">Arbeitnow</option>
           <option value="greenhouse">Greenhouse (Startups)</option>
           <option value="lever">Lever (Startups)</option>
           <option value="ashby">Ashby (Startups)</option>
+          <option value="workable">Workable (Startups)</option>
+          <option value="smartrecruiters">SmartRecruiters</option>
         </select>
         <select value={workMode} onChange={(e) => setWorkMode(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
           <option value="">All Work Modes</option>
@@ -276,6 +308,15 @@ export function JobDiscoveryPage() {
                 className="rounded border-emerald-300 text-emerald-600"
               />
               Software / Dev Roles Only (No BD/Sales/HR)
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={hideApplied}
+                onChange={(e) => setHideApplied(e.target.checked)}
+                className="rounded border-slate-400 text-slate-700"
+              />
+              Hide Already Applied
             </label>
           </div>
           <form onSubmit={handleImportUrl} className="flex flex-1 gap-2">
@@ -356,6 +397,15 @@ export function JobDiscoveryPage() {
                     className="inline-flex items-center gap-1 rounded border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
                   >
                     <Bookmark className="h-3.5 w-3.5" /> Save
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || job.application_status === 'Applied'}
+                    onClick={() => void handleMarkAlreadyApplied(job)}
+                    className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700 hover:bg-emerald-100 disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />{' '}
+                    {job.application_status === 'Applied' ? 'Applied' : 'Already Applied'}
                   </button>
                   <button
                     type="button"

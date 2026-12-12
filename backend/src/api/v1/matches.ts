@@ -21,6 +21,7 @@ router.get(
       eligibility: typeof q.eligibility === 'string' ? q.eligibility : undefined,
       fresher_only: q.fresher_only === 'true',
       dev_only: q.dev_only === 'true',
+      exclude_applied: q.exclude_applied === 'true',
     });
     res.json({ items });
   })

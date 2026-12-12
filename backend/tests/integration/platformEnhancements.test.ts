@@ -243,6 +243,37 @@ describe('Integration: Watchlist UI, Resume Studio, HR Queue, Follow-ups, Embedd
     expect(embOut.usedFallback).toBe(false);
     expect(embOut.vector).toEqual([0.6, 0.8, 0, 0]);
 
+    // 7. Mark a new job post as Already Applied and verify exclude_applied hides it from discovery & matches
+    const extraJobRes = await request(app)
+      .post('/api/v1/jobs/manual')
+      .set(authHeader)
+      .send({
+        company_name: 'Kochi AI Labs',
+        title: 'Associate Backend Developer',
+        location: 'Kochi, Kerala',
+        description: 'Build TypeScript and Node.js APIs.',
+      });
+    expect(extraJobRes.status).toBe(201);
+    const extraJobId = extraJobRes.body.job.id as string;
+
+    const markAppliedRes = await request(app)
+      .post(`/api/v1/jobs/${extraJobId}/mark-applied`)
+      .set(authHeader)
+      .send({ notes: 'Applied directly on company site' });
+    expect(markAppliedRes.status).toBe(200);
+    expect(markAppliedRes.body.application.status).toBe('Applied');
+
+    const hiddenJobsRes = await request(app).get('/api/v1/jobs?exclude_applied=true').set(authHeader);
+    expect(hiddenJobsRes.status).toBe(200);
+    expect(hiddenJobsRes.body.items.some((j: { id: string }) => j.id === extraJobId)).toBe(false);
+
+    const hiddenMatchesRes = await request(app).get('/api/v1/matches?exclude_applied=true').set(authHeader);
+    expect(hiddenMatchesRes.status).toBe(200);
+    expect(hiddenMatchesRes.body.items.some((m: { job_id: string }) => m.job_id === extraJobId)).toBe(false);
+
+    const allJobsRes = await request(app).get('/api/v1/jobs').set(authHeader);
+    expect(allJobsRes.body.items.some((j: { id: string }) => j.id === extraJobId)).toBe(true);
+
     await db.close();
   });
 });

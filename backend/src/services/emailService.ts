@@ -3,6 +3,12 @@ import nodemailer from 'nodemailer';
 import { v4 as uuidv4 } from 'uuid';
 import { getEnv } from '../config/env';
 import { runRoutedTask } from '../ai/modelRouter';
+import {
+  cleanAiPlainText,
+  FOLLOW_UP_EMAIL_COMMAND,
+  formatCleanApplicationEmail,
+  HR_AUTO_MAIL_COMMAND,
+} from '../ai/prompts';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../core/errors';
 import { decryptSecret, encryptSecret, maskSecret } from '../core/security';
 import { getDb, parseBoolColumn } from '../database/client';
@@ -433,17 +439,57 @@ export async function buildApplicationEmailDraft(
     await db.execute(`UPDATE applications SET cover_letter_doc_id = $1 WHERE id = $2`, [doc.id, app.id]);
   }
 
-  const contactLines = [
-    profile.phone ? `Phone: ${profile.phone}` : '',
-    profile.email ? `Email: ${profile.email}` : '',
-    profile.github_url ? `GitHub: ${profile.github_url}` : '',
-    profile.linkedin_url ? `LinkedIn: ${profile.linkedin_url}` : '',
-  ].filter(Boolean);
-
-  const body = contactLines.length ? `${coverLetterText}\n\n${contactLines.join(' | ')}` : coverLetterText;
-  const subject = `Application for ${job.title} - ${profile.full_name || 'Candidate'}`;
-  const to = job.contact_email || '';
   const attachment = await resolveResumeAttachment(userId, app, options.resumeId);
+  const defaultSubject = `Application for ${job.title} - ${profile.full_name || 'Candidate'}`;
+  const cleanFallbackBody = formatCleanApplicationEmail(coverLetterText, {
+    fullName: profile.full_name,
+    email: profile.email,
+    phone: profile.phone,
+    githubUrl: profile.github_url,
+    linkedinUrl: profile.linkedin_url,
+    portfolioUrl: profile.portfolio_url,
+  });
+
+  const routed = await runRoutedTask<{ subject: string; body: string }>({
+    userId,
+    taskName: 'application_assistant',
+    promptOverrideKey: 'mail_command',
+    prompt: {
+      systemPrompt: HR_AUTO_MAIL_COMMAND,
+      userPrompt: JSON.stringify({
+        candidateName: profile.full_name,
+        headline: profile.headline,
+        jobTitle: job.title,
+        companyName: job.company_name,
+        attachmentFilename: attachment?.filename || 'Resume',
+        verifiedDraftReference: cleanAiPlainText(coverLetterText).slice(0, 1200),
+      }),
+      expectJson: true,
+    },
+    validate: (raw) => {
+      const obj = raw as { subject?: string; body?: string };
+      const subj = typeof obj.subject === 'string' && obj.subject.trim()
+        ? cleanAiPlainText(obj.subject).replace(/\n+/g, ' ').slice(0, 160)
+        : defaultSubject;
+      const bodyRaw = typeof obj.body === 'string' && obj.body.trim() ? obj.body : coverLetterText;
+      return {
+        subject: subj,
+        body: formatCleanApplicationEmail(bodyRaw, {
+          fullName: profile.full_name,
+          email: profile.email,
+          phone: profile.phone,
+          githubUrl: profile.github_url,
+          linkedinUrl: profile.linkedin_url,
+          portfolioUrl: profile.portfolio_url,
+        }),
+      };
+    },
+    heuristicFallback: () => ({ subject: defaultSubject, body: cleanFallbackBody }),
+  });
+
+  const subject = routed.data.subject;
+  const body = routed.data.body;
+  const to = job.contact_email || '';
   const { mailtoUrl, gmailComposeUrl } = buildComposeLinks(to, subject, body);
 
   return {
@@ -680,9 +726,9 @@ export async function buildFollowUpEmailDraft(userId: string, applicationId: str
   const routed = await runRoutedTask<{ body: string }>({
     userId,
     taskName: 'application_assistant',
+    promptOverrideKey: 'mail_command',
     prompt: {
-      systemPrompt:
-        'Write a brief, polite 3-paragraph job application follow-up email using ONLY verified candidate facts. Return JSON {"body": "..."}.',
+      systemPrompt: FOLLOW_UP_EMAIL_COMMAND,
       userPrompt: JSON.stringify({
         candidateName: profile.full_name,
         jobTitle: job.title,
@@ -693,7 +739,14 @@ export async function buildFollowUpEmailDraft(userId: string, applicationId: str
     },
     validate: (raw) => {
       const obj = raw as { body?: string };
-      return { body: typeof obj.body === 'string' && obj.body ? obj.body : fallbackBody };
+      const bodyRaw = typeof obj.body === 'string' && obj.body.trim() ? obj.body : fallbackBody;
+      return {
+        body: formatCleanApplicationEmail(bodyRaw, {
+          fullName: profile.full_name,
+          email: profile.email,
+          phone: profile.phone,
+        }),
+      };
     },
     heuristicFallback: () => ({ body: fallbackBody }),
   });

@@ -22,3 +22,4 @@ Last updated: 2026-12-09
 - Cloud AI Providers (Cloudflare Workers AI, Groq/OpenAI, Gemini, Anthropic) & Ollama: Configured encrypted via **Settings** / **AI Configuration** UI or `.env`.
 - SMTP / Gmail App Password: Configured encrypted via **Settings** UI (**Universal Email Sender** & **Personal SMTP**) or `.env` `SMTP_*`.
 - `DATABASE_URL`: PostgreSQL + `pgvector` for containerized/production deployments (`DB_DIALECT=sqlite` active for local development/testing).
+r

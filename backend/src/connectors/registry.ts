@@ -8,6 +8,8 @@ import { GreenhouseConnector } from './greenhouse';
 import { HimalayasConnector } from './himalayas';
 import { InfoparkConnector } from './infopark';
 import { JobicyConnector } from './jobicy';
+import { JoobleConnector } from './jooble';
+import { JSearchConnector } from './jsearch';
 import { LeverConnector } from './lever';
 import { RemoteOKConnector } from './remoteok';
 import { RemotiveConnector } from './remotive';
@@ -16,6 +18,7 @@ import { TechnoparkConnector } from './technopark';
 import { UrlImporterConnector } from './urlImporter';
 import { WeWorkRemotelyConnector } from './weworkremotely';
 import { WorkableConnector } from './workable';
+import { WorkingNomadsConnector } from './workingnomads';
 
 const CONNECTORS: Record<string, JobConnector> = {
   greenhouse: new GreenhouseConnector(),
@@ -24,9 +27,12 @@ const CONNECTORS: Record<string, JobConnector> = {
   workable: new WorkableConnector(),
   smartrecruiters: new SmartRecruitersConnector(),
   adzuna: new AdzunaConnector(),
+  jsearch: new JSearchConnector(),
+  jooble: new JoobleConnector(),
   remotive: new RemotiveConnector(),
   remoteok: new RemoteOKConnector(),
   weworkremotely: new WeWorkRemotelyConnector(),
+  workingnomads: new WorkingNomadsConnector(),
   arbeitnow: new ArbeitnowConnector(),
   himalayas: new HimalayasConnector(),
   jobicy: new JobicyConnector(),
@@ -85,7 +91,19 @@ export function listSupportedConnectorTypes(): Array<{
       type: 'adzuna',
       name: 'Adzuna Jobs API',
       requiresCredentials: true,
-      configFields: ['country', 'appId (env)', 'appKey (env)'],
+      configFields: ['country', 'appId', 'appKey'],
+    },
+    {
+      type: 'jsearch',
+      name: 'JSearch API (LinkedIn, Indeed, Glassdoor, Naukri via RapidAPI)',
+      requiresCredentials: true,
+      configFields: ['query', 'country', 'apiKey'],
+    },
+    {
+      type: 'jooble',
+      name: 'Jooble Multi-Portal Jobs API',
+      requiresCredentials: true,
+      configFields: ['query', 'location', 'apiKey'],
     },
     {
       type: 'remotive',
@@ -104,6 +122,12 @@ export function listSupportedConnectorTypes(): Array<{
       name: 'We Work Remotely Programming RSS',
       requiresCredentials: false,
       configFields: ['feedUrl', 'limit'],
+    },
+    {
+      type: 'workingnomads',
+      name: 'Working Nomads Remote Jobs API',
+      requiresCredentials: false,
+      configFields: ['category', 'limit'],
     },
     {
       type: 'arbeitnow',

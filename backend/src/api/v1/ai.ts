@@ -3,6 +3,13 @@ import multer from 'multer';
 import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
 import { ensureDefaultModelConfigs, type AITaskName } from '../../ai/modelRouter';
+import {
+  AI_TASK_COMMANDS,
+  COVER_LETTER_COMMAND,
+  FOLLOW_UP_EMAIL_COMMAND,
+  HR_AUTO_MAIL_COMMAND,
+  INTERVIEW_PREP_COMMAND,
+} from '../../ai/prompts';
 import { getProviderRegistry } from '../../ai/providers';
 import { getEnv } from '../../config/env';
 import { ValidationError } from '../../core/errors';
@@ -31,6 +38,23 @@ router.get(
   asyncHandler<AuthenticatedRequest>(async (req, res) => {
     const items = await ensureDefaultModelConfigs(req.userId);
     res.json({ items });
+  })
+);
+
+router.get(
+  '/commands',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const configs = await ensureDefaultModelConfigs(req.userId);
+    res.json({
+      commands: AI_TASK_COMMANDS,
+      subCommands: {
+        cover_letter: COVER_LETTER_COMMAND,
+        hr_auto_mail: HR_AUTO_MAIL_COMMAND,
+        follow_up_email: FOLLOW_UP_EMAIL_COMMAND,
+        interview_prep: INTERVIEW_PREP_COMMAND,
+      },
+      configs,
+    });
   })
 );
 
@@ -151,6 +175,7 @@ const updateConfigSchema = z.object({
   is_enabled: z.boolean().optional(),
   temperature: z.number().min(0).max(2).optional(),
   max_tokens: z.number().int().min(128).max(16000).optional(),
+  extra_config: z.record(z.unknown()).optional(),
 });
 
 router.put(
@@ -162,11 +187,15 @@ router.put(
     const db = getDb();
 
     if (existing) {
+      const mergedExtraConfig = body.extra_config
+        ? { ...existing.extra_config, ...body.extra_config }
+        : existing.extra_config;
+
       await db.execute(
         `UPDATE model_configurations
          SET provider=$1, model_name=$2, fallback_provider=$3, fallback_model=$4,
-             is_enabled=$5, temperature=$6, max_tokens=$7, updated_at=$8
-         WHERE user_id=$9 AND task_name=$10`,
+             is_enabled=$5, temperature=$6, max_tokens=$7, extra_config=$8, updated_at=$9
+         WHERE user_id=$10 AND task_name=$11`,
         [
           body.provider,
           body.model_name,
@@ -175,6 +204,7 @@ router.put(
           body.is_enabled ?? existing.is_enabled,
           body.temperature ?? existing.temperature,
           body.max_tokens ?? existing.max_tokens,
+          mergedExtraConfig,
           new Date().toISOString(),
           req.userId,
           body.task_name,

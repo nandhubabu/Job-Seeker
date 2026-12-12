@@ -4,6 +4,7 @@ import {
   generateSemanticEmbeddingForUser,
 } from './embeddings';
 import { runRoutedTask } from './modelRouter';
+import { AI_TASK_COMMANDS, cleanAiPlainText } from './prompts';
 import { rerankCandidateJobFit } from './reranker';
 import { compareSkillSets, type RelatedSkillMatch } from './skillsTaxonomy';
 
@@ -330,8 +331,7 @@ export async function computeHybridJobMatch(
     userId,
     taskName: 'match_explainer',
     prompt: {
-      systemPrompt:
-        'You explain job match scores factually based ONLY on provided match metrics. Never invent candidate skills or experience. Return JSON {"explanation": "..."}.',
+      systemPrompt: AI_TASK_COMMANDS.match_explainer,
       userPrompt: JSON.stringify({
         jobTitle: job.title,
         company: job.companyName,
@@ -347,7 +347,8 @@ export async function computeHybridJobMatch(
     },
     validate: (raw) => {
       const obj = raw as { explanation?: string };
-      return { explanation: typeof obj.explanation === 'string' && obj.explanation ? obj.explanation : defaultExplanation };
+      const clean = typeof obj.explanation === 'string' ? cleanAiPlainText(obj.explanation) : '';
+      return { explanation: clean || defaultExplanation };
     },
     heuristicFallback: () => ({ explanation: defaultExplanation }),
   });

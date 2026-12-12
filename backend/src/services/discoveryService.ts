@@ -7,7 +7,8 @@ import { COMPANY_CAREER_WATCHLIST } from '../config/companyWatchlist';
 import { stripHtml, type JobDiscoveryParams, type NormalizedJobPayload } from '../connectors/base';
 import { getConnector } from '../connectors/registry';
 import { UrlImporterConnector } from '../connectors/urlImporter';
-import { NotFoundError } from '../core/errors';
+import { AppError, NotFoundError } from '../core/errors';
+import { decryptSecret, encryptSecret } from '../core/security';
 import { getDb, parseBoolColumn, parseJsonColumn } from '../database/client';
 import { createNotification } from './notificationService';
 
@@ -443,7 +444,8 @@ const INDIA_GEO_REGEX =
 const FOREIGN_GEO_RESTRICTED_REGEX =
   /\b(us\s*only|usa\s*only|u\.s\.\s*only|uk\s*only|canada\s*only|eu\s*only|europe\s*only|emea\s*only|latam\s*only|north\s*america\s*only|americas\s*only|apac\s*only|united\s*states|united\s*kingdom|usa|u\.s\.a\.|germany|france|netherlands|canada|australia|singapore|japan|brazil|spain|poland|ireland|sweden|switzerland)\b/i;
 
-const GLOBAL_REMOTE_ALLOW_REGEX = /\b(worldwide|anywhere|global|everywhere|international)\b/i;
+const GLOBAL_REMOTE_ALLOW_REGEX =
+  /\b(worldwide|anywhere|global|everywhere|international|remote[- ]first|distributed|100%\s*remote|fully\s*remote|any\s*time\s*zone|asia[- ]pacific|apac)\b/i;
 
 export function isIndiaJobLocation(job: {
   location?: string;
@@ -484,7 +486,7 @@ export function isEligibleGeographyAndRemote(job: {
 
   const allowsGlobal = GLOBAL_REMOTE_ALLOW_REGEX.test(`${headerText} ${job.description || ''}`);
   const countryCode = String(job.country || '').trim().toUpperCase();
-  if (countryCode && countryCode !== 'IN' && countryCode !== 'INDIA' && !allowsGlobal) {
+  if (countryCode && countryCode !== 'IN' && countryCode !== 'INDIA' && countryCode !== 'REMOTE' && !allowsGlobal) {
     return false;
   }
 
@@ -598,6 +600,7 @@ export async function listJobs(
     eligibility?: string;
     fresher_only?: boolean;
     dev_only?: boolean;
+    exclude_applied?: boolean;
     sort_by?: string;
     limit?: number;
     offset?: number;
@@ -639,6 +642,11 @@ export async function listJobs(
   }
   if (filters.eligibility) {
     conditions.push(`m.eligibility_status = ${addParam(filters.eligibility)}`);
+  }
+  if (filters.exclude_applied) {
+    conditions.push(
+      `NOT EXISTS (SELECT 1 FROM applications a_ex WHERE a_ex.job_id = j.id AND a_ex.user_id = j.user_id AND a_ex.status IN ('Applied','Assessment','Interview','Offer','Rejected','Withdrawn'))`
+    );
   }
 
   let orderClause = 'COALESCE(m.manual_override_score, m.match_score, -1) DESC, j.discovered_at DESC';
@@ -779,11 +787,88 @@ export async function updateJobTriage(
   return getJobById(userId, jobId);
 }
 
+function encryptSourceConfigSecrets(
+  rawConfig: Record<string, unknown>,
+  existingRaw?: Record<string, unknown>
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...(existingRaw || {}), ...rawConfig };
+  if (typeof rawConfig.apiKey === 'string' && rawConfig.apiKey.trim()) {
+    next.encryptedApiKey = encryptSecret(rawConfig.apiKey.trim());
+  }
+  if (typeof rawConfig.appKey === 'string' && rawConfig.appKey.trim()) {
+    next.encryptedAppKey = encryptSecret(rawConfig.appKey.trim());
+  }
+  delete next.apiKey;
+  delete next.appKey;
+  delete next.hasApiKey;
+  delete next.hasAppKey;
+  return next;
+}
+
+function redactSourceConfigSecrets(rawConfig: Record<string, unknown>): Record<string, unknown> {
+  const safe: Record<string, unknown> = { ...rawConfig };
+  const hasApiKey = Boolean(rawConfig.encryptedApiKey || rawConfig.apiKey);
+  const hasAppKey = Boolean(rawConfig.encryptedAppKey || rawConfig.appKey);
+  delete safe.encryptedApiKey;
+  delete safe.encryptedAppKey;
+  delete safe.apiKey;
+  delete safe.appKey;
+  if (hasApiKey) safe.hasApiKey = true;
+  if (hasAppKey) safe.hasAppKey = true;
+  return safe;
+}
+
+function decryptSourceConfigSecrets(rawConfig: Record<string, unknown>): Record<string, unknown> {
+  const decrypted: Record<string, unknown> = { ...rawConfig };
+  if (typeof rawConfig.encryptedApiKey === 'string' && rawConfig.encryptedApiKey) {
+    try {
+      decrypted.apiKey = decryptSecret(rawConfig.encryptedApiKey);
+    } catch {
+      decrypted.apiKey = '';
+    }
+  }
+  if (typeof rawConfig.encryptedAppKey === 'string' && rawConfig.encryptedAppKey) {
+    try {
+      decrypted.appKey = decryptSecret(rawConfig.encryptedAppKey);
+    } catch {
+      decrypted.appKey = '';
+    }
+  }
+  return decrypted;
+}
+
+function redactSecretStrings(msg: string, config: Record<string, unknown>): string {
+  let out = msg;
+  for (const k of ['apiKey', 'appKey']) {
+    const val = typeof config[k] === 'string' ? config[k].trim() : '';
+    if (val) out = out.split(val).join('***');
+  }
+  return out;
+}
+
 export async function listJobSources(userId: string) {
   const db = getDb();
   const rows = await db.query<Record<string, unknown>>(
-    `SELECT * FROM job_sources WHERE user_id = $1 ORDER BY created_at DESC`,
-    [userId]
+    `SELECT js.*,
+            COALESCE(
+              (SELECT COUNT(DISTINCT jsr.job_id)
+               FROM job_source_references jsr
+               JOIN jobs j ON j.id = jsr.job_id
+               WHERE jsr.source_id = js.id AND j.is_deleted = $2),
+              0
+            ) AS linked_jobs_count,
+            COALESCE(
+              (SELECT l.jobs_fetched FROM job_sync_logs l WHERE l.source_id = js.id ORDER BY l.started_at DESC LIMIT 1),
+              0
+            ) AS last_sync_fetched,
+            COALESCE(
+              (SELECT l.duplicates_skipped FROM job_sync_logs l WHERE l.source_id = js.id ORDER BY l.started_at DESC LIMIT 1),
+              0
+            ) AS last_sync_duplicates
+     FROM job_sources js
+     WHERE js.user_id = $1
+     ORDER BY js.created_at DESC`,
+    [userId, false]
   );
   return rows.map((r) => ({
     id: String(r.id),
@@ -791,13 +876,16 @@ export async function listJobSources(userId: string) {
     name: String(r.name),
     connector_type: String(r.connector_type),
     base_url: String(r.base_url ?? ''),
-    config: parseJsonColumn<Record<string, unknown>>(r.config, {}),
+    config: redactSourceConfigSecrets(parseJsonColumn<Record<string, unknown>>(r.config, {})),
     schedule_interval: String(r.schedule_interval ?? 'manual'),
     is_enabled: parseBoolColumn(r.is_enabled),
     last_synced_at: r.last_synced_at ? String(r.last_synced_at) : null,
     last_status: String(r.last_status ?? 'never'),
     last_error: String(r.last_error ?? ''),
     jobs_discovered_count: Number(r.jobs_discovered_count ?? 0),
+    linked_jobs_count: Number(r.linked_jobs_count ?? 0),
+    last_sync_fetched: Number(r.last_sync_fetched ?? 0),
+    last_sync_duplicates: Number(r.last_sync_duplicates ?? 0),
     created_at: String(r.created_at),
   }));
 }
@@ -816,6 +904,7 @@ export async function createJobSource(
   getConnector(input.connector_type);
   const db = getDb();
   const id = uuidv4();
+  const securedConfig = encryptSourceConfigSecrets(input.config ?? {});
   await db.execute(
     `INSERT INTO job_sources (id, user_id, name, connector_type, base_url, config, schedule_interval, is_enabled)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
@@ -825,7 +914,7 @@ export async function createJobSource(
       input.name.trim(),
       input.connector_type.toLowerCase(),
       input.base_url ?? '',
-      input.config ?? {},
+      securedConfig,
       input.schedule_interval ?? 'manual',
       input.is_enabled !== false,
     ]
@@ -883,6 +972,14 @@ export async function seedDefaultJobSources(userId: string) {
       connector_type: 'arbeitnow',
       base_url: 'https://www.arbeitnow.com/api/job-board-api',
       config: { limit: 25 },
+      schedule_interval: 'daily',
+      is_enabled: true,
+    },
+    {
+      name: 'Working Nomads Remote Dev',
+      connector_type: 'workingnomads',
+      base_url: 'https://www.workingnomads.com/api/exposed_jobs/?category=development',
+      config: { category: 'development', limit: 40 },
       schedule_interval: 'daily',
       is_enabled: true,
     },
@@ -1157,10 +1254,33 @@ export async function syncCompanyWatchlist(
   const errors: Array<{ company: string; error: string }> = [];
 
   const expMode = options.maxExperienceYears ?? 1;
+  const BATCH_SIZE = 8;
 
-  for (const company of effectiveWatchlist) {
-    companiesChecked++;
-    try {
+  for (let start = 0; start < effectiveWatchlist.length; start += BATCH_SIZE) {
+    const batch = effectiveWatchlist.slice(start, start + BATCH_SIZE);
+
+    // Fetch company feeds concurrently in small batches, then ingest sequentially for SQLite safety
+    const fetchedBatch = await Promise.all(
+      batch.map(async (company) => {
+        try {
+          const connector = getConnector(company.connector_type);
+          const companyLimit = Math.min(100, Number(company.config.limit) || 40);
+          const items = await connector.discoverJobs({ limit: companyLimit }, company.config);
+          return { company, items, error: null as string | null };
+        } catch (err) {
+          return {
+            company,
+            items: [] as NormalizedJobPayload[],
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      })
+    );
+
+    for (const entry of fetchedBatch) {
+      const { company, items, error } = entry;
+      companiesChecked++;
+
       let src = sourceByName.get(company.name.toLowerCase());
       if (!src) {
         src = await createJobSource(userId, {
@@ -1174,11 +1294,24 @@ export async function syncCompanyWatchlist(
         sourceByName.set(company.name.toLowerCase(), src);
       }
 
-      const connector = getConnector(company.connector_type);
-      const companyLimit = Math.min(100, Number(company.config.limit) || 40);
-      const items = await connector.discoverJobs({ limit: companyLimit }, company.config);
+      const startedAt = new Date().toISOString();
+      if (error) {
+        errors.push({ company: company.name, error });
+        await getDb().execute(
+          `INSERT INTO job_sync_logs (id, source_id, status, jobs_fetched, jobs_created, duplicates_skipped, error_message, started_at, finished_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [uuidv4(), src.id, 'error', 0, 0, 0, error, startedAt, startedAt]
+        );
+        await getDb().execute(
+          `UPDATE job_sources SET last_synced_at=$1, last_status=$2, last_error=$3, updated_at=$4 WHERE id=$5`,
+          [startedAt, 'error', error, startedAt, src.id]
+        );
+        continue;
+      }
+
       totalFetched += items.length;
       let companyCreated = 0;
+      let companyDupes = 0;
 
       for (const item of items) {
         const cleanDesc = stripHtml(item.description);
@@ -1219,20 +1352,21 @@ export async function syncCompanyWatchlist(
             source: res.job.primary_source,
             url: res.job.application_url,
           });
+        } else {
+          companyDupes++;
         }
       }
 
       const nowIso = new Date().toISOString();
       await getDb().execute(
+        `INSERT INTO job_sync_logs (id, source_id, status, jobs_fetched, jobs_created, duplicates_skipped, error_message, started_at, finished_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [uuidv4(), src.id, 'success', items.length, companyCreated, companyDupes, '', startedAt, nowIso]
+      );
+      await getDb().execute(
         `UPDATE job_sources SET last_synced_at=$1, last_status=$2, last_error=$3, jobs_discovered_count=jobs_discovered_count+$4, updated_at=$5 WHERE id=$6`,
         [nowIso, 'success', '', companyCreated, nowIso, src.id]
       );
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      errors.push({
-        company: company.name,
-        error: errMsg,
-      });
     }
   }
 
@@ -1264,17 +1398,21 @@ export async function updateJobSource(
   patch: Partial<{ name: string; config: Record<string, unknown>; schedule_interval: string; is_enabled: boolean }>
 ) {
   const db = getDb();
-  const list = await listJobSources(userId);
-  const current = list.find((s) => s.id === sourceId);
-  if (!current) throw new NotFoundError('JobSource', sourceId);
+  const rawRow = await db.queryOne<Record<string, unknown>>(
+    `SELECT * FROM job_sources WHERE id = $1 AND user_id = $2`,
+    [sourceId, userId]
+  );
+  if (!rawRow) throw new NotFoundError('JobSource', sourceId);
+  const existingConfig = parseJsonColumn<Record<string, unknown>>(rawRow.config, {});
+  const nextConfig = patch.config ? encryptSourceConfigSecrets(patch.config, existingConfig) : existingConfig;
 
   await db.execute(
     `UPDATE job_sources SET name=$1, config=$2, schedule_interval=$3, is_enabled=$4, updated_at=$5 WHERE id=$6 AND user_id=$7`,
     [
-      patch.name ?? current.name,
-      patch.config ?? current.config,
-      patch.schedule_interval ?? current.schedule_interval,
-      patch.is_enabled ?? current.is_enabled,
+      patch.name ?? String(rawRow.name),
+      nextConfig,
+      patch.schedule_interval ?? String(rawRow.schedule_interval ?? 'manual'),
+      patch.is_enabled ?? parseBoolColumn(rawRow.is_enabled),
       new Date().toISOString(),
       sourceId,
       userId,
@@ -1290,9 +1428,17 @@ export async function syncJobSource(
   params: JobDiscoveryParams = {}
 ) {
   const db = getDb();
-  const sources = await listJobSources(userId);
-  const source = sources.find((s) => s.id === sourceId);
-  if (!source) throw new NotFoundError('JobSource', sourceId);
+  const rawRow = await db.queryOne<Record<string, unknown>>(
+    `SELECT * FROM job_sources WHERE id = $1 AND user_id = $2`,
+    [sourceId, userId]
+  );
+  if (!rawRow) throw new NotFoundError('JobSource', sourceId);
+  const source = {
+    id: String(rawRow.id),
+    name: String(rawRow.name),
+    connector_type: String(rawRow.connector_type),
+    config: decryptSourceConfigSecrets(parseJsonColumn<Record<string, unknown>>(rawRow.config, {})),
+  };
 
   const logId = uuidv4();
   const startedAt = new Date().toISOString();
@@ -1343,7 +1489,8 @@ export async function syncJobSource(
 
     return { logId, status: 'success', fetched, created, updated, duplicates };
   } catch (err) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const errorMsg = redactSecretStrings(rawMsg, source.config);
     const finishedAt = new Date().toISOString();
     await db.execute(
       `UPDATE job_sync_logs SET status=$1, jobs_fetched=$2, jobs_created=$3, error_message=$4, finished_at=$5 WHERE id=$6`,
@@ -1353,7 +1500,11 @@ export async function syncJobSource(
       `UPDATE job_sources SET last_synced_at=$1, last_status=$2, last_error=$3, updated_at=$4 WHERE id=$5`,
       [finishedAt, 'error', errorMsg, finishedAt, sourceId]
     );
-    throw err;
+    if (err instanceof AppError) {
+      err.message = errorMsg;
+      throw err;
+    }
+    throw new Error(errorMsg);
   }
 }
 

@@ -2,9 +2,16 @@ import ExcelJS from 'exceljs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GreenhouseConnector } from '../../src/connectors/greenhouse';
 import { LeverConnector } from '../../src/connectors/lever';
+import { WorkingNomadsConnector } from '../../src/connectors/workingnomads';
 import { createDatabaseClient, setDbForTesting } from '../../src/database/client';
 import { registerUser } from '../../src/services/authService';
-import { ingestNormalizedJob, listJobs } from '../../src/services/discoveryService';
+import {
+  createJobSource,
+  ingestNormalizedJob,
+  listJobs,
+  listJobSources,
+  syncJobSource,
+} from '../../src/services/discoveryService';
 import { generateJobsCsv, generateJobsWorkbookBuffer } from '../../src/services/exportService';
 import { matchJobForUser } from '../../src/services/matchingService';
 
@@ -120,6 +127,132 @@ describe('Integration: Connectors, Duplicate Detection & 8-Sheet Excel Export', 
     const csv = await generateJobsCsv(user.id);
     expect(csv).toContain('DemoCorp (Test)');
     expect(csv.split('\n').length).toBe(3);
+
+    await db.close();
+  });
+
+  it('encrypts JSearch & Jooble source keys, normalizes LinkedIn/Indeed/Glassdoor/Jooble payloads, and redacts keys on errors', async () => {
+    const db = createDatabaseClient({ dialect: 'sqlite', sqlitePath: ':memory:' });
+    await db.migrate();
+    setDbForTesting(db);
+
+    const { user } = await registerUser({
+      email: 'portal.tester@example.com',
+      password: 'StrongPassword123!',
+      fullName: 'Portal Tester',
+    });
+
+    const jsearchSrc = await createJobSource(user.id, {
+      name: 'JSearch India Dev',
+      connector_type: 'jsearch',
+      config: { query: 'junior software developer', country: 'in', apiKey: 'rapid-secret-key-999' },
+    });
+    const joobleSrc = await createJobSource(user.id, {
+      name: 'Jooble India',
+      connector_type: 'jooble',
+      config: { query: 'backend developer', location: 'Kochi', apiKey: 'jooble-secret-key-888' },
+    });
+
+    const listed = await listJobSources(user.id);
+    expect(JSON.stringify(listed)).not.toContain('rapid-secret-key-999');
+    expect(JSON.stringify(listed)).not.toContain('jooble-secret-key-888');
+    const customPortalSources = listed.filter((s) => s.id === jsearchSrc.id || s.id === joobleSrc.id);
+    expect(customPortalSources.length).toBe(2);
+    expect(customPortalSources.every((s) => s.config.hasApiKey === true)).toBe(true);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('jsearch.p.rapidapi.com/search')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                job_id: 'js-1',
+                employer_name: 'Kochi Tech Labs',
+                job_publisher: 'LinkedIn',
+                job_title: 'Junior TypeScript Developer',
+                job_description: '<p>Build Node.js & React web apps. 0-1 yrs.</p>',
+                job_city: 'Kochi',
+                job_state: 'Kerala',
+                job_country: 'IN',
+                job_is_remote: false,
+                job_employment_type: 'FULLTIME',
+                job_apply_link: 'https://linkedin.com/jobs/view/js-1',
+              },
+              {
+                job_id: 'js-2',
+                employer_name: 'US Onsite Corp',
+                job_publisher: 'Indeed',
+                job_title: 'Junior Software Engineer',
+                job_description: '<p>On-site in Austin, TX only.</p>',
+                job_city: 'Austin',
+                job_state: 'TX',
+                job_country: 'US',
+                job_is_remote: false,
+                job_apply_link: 'https://indeed.com/viewjob?jk=js-2',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('jooble.org/api/jooble-secret-key-888')) {
+        return new Response(
+          JSON.stringify({
+            jobs: [
+              {
+                id: 'jb-1',
+                title: 'Associate Backend Developer',
+                location: 'Bengaluru, India',
+                snippet: '<b>Express.js</b> and SQL developer opening.',
+                source: 'naukri.com',
+                company: 'Blr SaaS Labs',
+                link: 'https://jooble.org/desc/jb-1',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    const jsSync = await syncJobSource(user.id, jsearchSrc.id);
+    expect(jsSync.fetched).toBe(2);
+    expect(jsSync.created).toBe(1); // Non-remote US job excluded cleanly!
+
+    const jbSync = await syncJobSource(user.id, joobleSrc.id);
+    expect(jbSync.fetched).toBe(1);
+    expect(jbSync.created).toBe(1);
+
+    const jobs = await listJobs(user.id);
+    expect(jobs.total).toBe(2);
+    expect(jobs.items.some((j) => j.title === 'Junior TypeScript Developer' && j.primary_source === 'jsearch')).toBe(true);
+    expect(jobs.items.some((j) => j.title === 'Associate Backend Developer' && j.primary_source === 'jooble')).toBe(true);
+
+    // Ensure secret key is redacted if external portal fetch throws containing the URL
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(
+      new Error('request failed for https://jooble.org/api/jooble-secret-key-888')
+    );
+    await expect(syncJobSource(user.id, joobleSrc.id)).rejects.toThrow(/\*\*\*/);
+    const updatedSources = await listJobSources(user.id);
+    const errSrc = updatedSources.find((s) => s.id === joobleSrc.id)!;
+    expect(errSrc.last_error).not.toContain('jooble-secret-key-888');
+    expect(errSrc.linked_jobs_count).toBe(1);
+
+    const wn = new WorkingNomadsConnector();
+    const wnNorm = wn.normalize({
+      url: 'https://www.workingnomads.com/job/go/123/',
+      title: 'Full Stack TypeScript Developer',
+      description: '<p>Remote-first global product engineering team.</p>',
+      company_name: 'RemoteLabs',
+      tags: 'typescript,react,nodejs',
+      location: 'Worldwide',
+      pub_date: '2026-12-10T08:00:00Z',
+    });
+    expect(wnNorm.sourceName).toBe('workingnomads');
+    expect(wnNorm.workMode).toBe('remote');
+    expect(wnNorm.description).toContain('Remote-first global product engineering team');
 
     await db.close();
   });

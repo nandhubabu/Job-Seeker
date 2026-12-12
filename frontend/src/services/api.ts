@@ -144,6 +144,10 @@ export const jobsApi = {
     api.post<{ job: JobDto; match: JobMatchDto }>('/jobs/manual', payload).then((r) => r.data),
   triage: (id: string, patch: { triage_status?: string; status?: string; notes?: string }) =>
     api.put<{ job: JobDto }>(`/jobs/${id}/triage`, patch).then((r) => r.data.job),
+  markApplied: (id: string, notes?: string) =>
+    api
+      .post<{ application: ApplicationDto; job: JobDto }>(`/jobs/${id}/mark-applied`, { notes })
+      .then((r) => r.data),
   verify: (id: string) => api.post(`/jobs/${id}/verify`).then((r) => r.data),
   match: (id: string) => api.post<{ match: JobMatchDto }>(`/jobs/${id}/match`).then((r) => r.data.match),
   listSavedSearches: () => api.get('/jobs/saved-searches').then((r) => r.data.items),

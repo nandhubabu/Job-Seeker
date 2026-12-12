@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { extractSkillsFromText } from './skillsTaxonomy';
 import { runRoutedTask } from './modelRouter';
+import { AI_TASK_COMMANDS } from './prompts';
 
 export const parsedJobSchema = z.object({
   required_skills: z.array(z.string()).default([]),
@@ -133,8 +134,7 @@ export async function parseJobDescription(
     userId,
     taskName: 'job_parser',
     prompt: {
-      systemPrompt:
-        'Extract job requirements strictly from the provided job description. Do not invent requirements. Return valid JSON.',
+      systemPrompt: AI_TASK_COMMANDS.job_parser,
       userPrompt: `Title: ${title}\nLocation: ${location}\nDescription:\n${description.slice(0, 10000)}`,
       expectJson: true,
     },

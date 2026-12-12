@@ -218,7 +218,14 @@ export async function recalculateAllMatches(userId: string): Promise<{ processed
 
 export async function listMatches(
   userId: string,
-  filters: { min_score?: number; category?: string; eligibility?: string; fresher_only?: boolean; dev_only?: boolean } = {}
+  filters: {
+    min_score?: number;
+    category?: string;
+    eligibility?: string;
+    fresher_only?: boolean;
+    dev_only?: boolean;
+    exclude_applied?: boolean;
+  } = {}
 ): Promise<JobMatchDto[]> {
   const db = getDb();
   const conds = ['m.user_id = $1', 'j.is_deleted = $2'];
@@ -235,6 +242,11 @@ export async function listMatches(
   if (filters.eligibility) {
     params.push(filters.eligibility);
     conds.push(`m.eligibility_status = $${params.length}`);
+  }
+  if (filters.exclude_applied) {
+    conds.push(
+      `NOT EXISTS (SELECT 1 FROM applications a_ex WHERE a_ex.job_id = j.id AND a_ex.user_id = m.user_id AND a_ex.status IN ('Applied','Assessment','Interview','Offer','Rejected','Withdrawn'))`
+    );
   }
 
   const rows = await db.query<Record<string, unknown>>(

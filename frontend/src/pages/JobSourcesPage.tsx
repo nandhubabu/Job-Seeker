@@ -4,13 +4,34 @@ import { EmptyState, ErrorBanner, LoadingState, PageHeader, StatusBadge } from '
 import { extractErrorMessage, sourcesApi } from '../services/api';
 import type { JobSourceDto } from '../types/api';
 
-function buildConnectorConfig(connectorType: string, slug: string, companyName: string): Record<string, unknown> {
+function buildConnectorConfig(
+  connectorType: string,
+  slug: string,
+  companyName: string,
+  portalKey = '',
+  portalCountry = 'in'
+): Record<string, unknown> {
   const config: Record<string, unknown> = { companyName: companyName || slug };
   if (connectorType === 'greenhouse') config.boardToken = slug;
   if (connectorType === 'lever') config.companySlug = slug;
   if (connectorType === 'ashby') config.boardName = slug;
   if (connectorType === 'workable') config.accountSlug = slug;
   if (connectorType === 'smartrecruiters') config.companyIdentifier = slug;
+  if (connectorType === 'jsearch') {
+    config.query = slug || 'fresher software developer';
+    config.country = portalCountry || 'in';
+    if (portalKey.trim()) config.apiKey = portalKey.trim();
+  }
+  if (connectorType === 'jooble') {
+    config.query = slug || 'fresher software developer';
+    config.location = portalCountry || 'India';
+    if (portalKey.trim()) config.apiKey = portalKey.trim();
+  }
+  if (connectorType === 'adzuna') {
+    config.country = portalCountry || 'in';
+    if (slug.trim()) config.appId = slug.trim();
+    if (portalKey.trim()) config.appKey = portalKey.trim();
+  }
   return config;
 }
 
@@ -33,6 +54,8 @@ export function JobSourcesPage() {
   const [connectorType, setConnectorType] = useState('remotive');
   const [boardSlug, setBoardSlug] = useState('');
   const [companyName, setCompanyName] = useState('');
+  const [portalApiKey, setPortalApiKey] = useState('');
+  const [portalCountry, setPortalCountry] = useState('in');
   const [schedule, setSchedule] = useState('manual');
   const [watchlistRegion, setWatchlistRegion] = useState('');
   const [wlName, setWlName] = useState('');
@@ -68,7 +91,7 @@ export function JobSourcesPage() {
     setBusy(true);
     setError(null);
     try {
-      const config = buildConnectorConfig(connectorType, boardSlug, companyName);
+      const config = buildConnectorConfig(connectorType, boardSlug, companyName, portalApiKey, portalCountry);
 
       await sourcesApi.create({
         name,
@@ -80,6 +103,7 @@ export function JobSourcesPage() {
       setName('');
       setBoardSlug('');
       setCompanyName('');
+      setPortalApiKey('');
       setMessage('Job source connector added.');
       await load();
     } catch (err) {
@@ -166,7 +190,7 @@ export function JobSourcesPage() {
     <div>
       <PageHeader
         title="Job Sources & Connectors"
-        subtitle="Configure official ATS job board APIs (Remotive, Arbeitnow, Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Adzuna) and sync schedules."
+        subtitle="Configure official ATS & multi-portal APIs (JSearch for LinkedIn/Indeed/Glassdoor, Jooble, Adzuna, Remotive, Arbeitnow, Greenhouse, Lever, Ashby, Workable, SmartRecruiters)."
         actions={
           <div className="flex flex-wrap gap-2">
             <button
@@ -209,7 +233,7 @@ export function JobSourcesPage() {
           required
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Source label (e.g., Stripe GH)"
+          placeholder="Source label (e.g., LinkedIn/Indeed IN)"
           className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
         />
         <select
@@ -217,10 +241,14 @@ export function JobSourcesPage() {
           onChange={(e) => setConnectorType(e.target.value)}
           className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
         >
+          <option value="jsearch">JSearch (LinkedIn / Indeed / Glassdoor API)</option>
+          <option value="jooble">Jooble Portal Aggregator API</option>
+          <option value="adzuna">Adzuna Jobs API (Requires Key)</option>
           <option value="infopark">Infopark Kochi / Kerala (Free)</option>
           <option value="technopark">Technopark Trivandrum (Free)</option>
           <option value="cyberpark">UL CyberPark Kozhikode (Free)</option>
           <option value="smartrecruiters">SmartRecruiters Company API</option>
+          <option value="workingnomads">Working Nomads Remote Dev (Free)</option>
           <option value="weworkremotely">We Work Remotely RSS (Free)</option>
           <option value="remoteok">RemoteOK Startup &amp; Tech API (Free)</option>
           <option value="himalayas">Himalayas Global Remote API (Free)</option>
@@ -231,19 +259,20 @@ export function JobSourcesPage() {
           <option value="lever">Lever Postings API</option>
           <option value="ashby">Ashby Board API</option>
           <option value="workable">Workable Board API</option>
-          <option value="adzuna">Adzuna Jobs API (Requires Key)</option>
         </select>
         <input
           value={boardSlug}
           onChange={(e) => setBoardSlug(e.target.value)}
           placeholder={
-            ['remotive', 'remoteok', 'weworkremotely', 'arbeitnow', 'infopark', 'technopark', 'cyberpark', 'himalayas', 'jobicy'].includes(connectorType)
-              ? 'Optional search / category'
-              : connectorType === 'adzuna'
-                ? 'Country (e.g., in)'
-                : 'Board token / slug / company ID'
+            ['jsearch', 'jooble'].includes(connectorType)
+              ? 'Search query (e.g., fresher developer)'
+              : ['remotive', 'remoteok', 'weworkremotely', 'workingnomads', 'arbeitnow', 'infopark', 'technopark', 'cyberpark', 'himalayas', 'jobicy'].includes(connectorType)
+                ? 'Optional search / category'
+                : connectorType === 'adzuna'
+                  ? 'Adzuna App ID (optional if in .env)'
+                  : 'Board token / slug / company ID'
           }
-          required={!['adzuna', 'remotive', 'remoteok', 'weworkremotely', 'arbeitnow', 'infopark', 'technopark', 'cyberpark', 'himalayas', 'jobicy'].includes(connectorType)}
+          required={!['jsearch', 'jooble', 'adzuna', 'remotive', 'remoteok', 'weworkremotely', 'workingnomads', 'arbeitnow', 'infopark', 'technopark', 'cyberpark', 'himalayas', 'jobicy'].includes(connectorType)}
           className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
         />
         <select value={schedule} onChange={(e) => setSchedule(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
@@ -260,6 +289,31 @@ export function JobSourcesPage() {
         >
           <Plus className="h-4 w-4" /> Add Source
         </button>
+
+        {['jsearch', 'jooble', 'adzuna'].includes(connectorType) && (
+          <div className="grid gap-3 border-t border-slate-100 pt-3 sm:col-span-5 sm:grid-cols-2">
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={portalApiKey}
+              onChange={(e) => setPortalApiKey(e.target.value)}
+              placeholder={
+                connectorType === 'jsearch'
+                  ? 'RapidAPI Key for JSearch (stored encrypted; optional if JSEARCH_API_KEY in .env)'
+                  : connectorType === 'jooble'
+                    ? 'Jooble API Key (stored encrypted; optional if JOOBLE_API_KEY in .env)'
+                    : 'Adzuna App Key (stored encrypted; optional if ADZUNA_APP_KEY in .env)'
+              }
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+            />
+            <input
+              value={portalCountry}
+              onChange={(e) => setPortalCountry(e.target.value)}
+              placeholder={connectorType === 'jooble' ? 'Location (default: India)' : 'Country code (default: in)'}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+            />
+          </div>
+        )}
       </form>
 
       {loading ? (
@@ -277,12 +331,30 @@ export function JobSourcesPage() {
                 <div className="flex items-center gap-2">
                   <span className="text-base font-semibold text-slate-900">{s.name}</span>
                   <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">{s.connector_type}</span>
+                  {Boolean(s.config?.hasApiKey || s.config?.hasAppKey) && (
+                    <span className="rounded bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                      Encrypted API Key Saved
+                    </span>
+                  )}
                   <StatusBadge status={s.last_status} />
                 </div>
                 <div className="mt-1 text-xs text-slate-500">
-                  Schedule: {s.schedule_interval} • Discovered: {s.jobs_discovered_count} • Last synced:{' '}
-                  {s.last_synced_at ? new Date(s.last_synced_at).toLocaleString() : 'Never'}
+                  Schedule: {s.schedule_interval} • In DB: {s.linked_jobs_count ?? s.jobs_discovered_count} • New discovered:{' '}
+                  {s.jobs_discovered_count}
+                  {typeof s.last_sync_fetched === 'number' && s.last_sync_fetched > 0
+                    ? ` • Last fetch: ${s.last_sync_fetched} (${s.last_sync_duplicates ?? 0} already indexed)`
+                    : ''}{' '}
+                  • Last synced: {s.last_synced_at ? new Date(s.last_synced_at).toLocaleString() : 'Never'}
                 </div>
+                {s.last_status === 'success' &&
+                  (s.linked_jobs_count ?? s.jobs_discovered_count) === 0 &&
+                  (s.last_sync_fetched ?? 0) > 0 && (
+                    <div className="mt-1 text-xs text-amber-700">
+                      {(s.last_sync_duplicates ?? 0) >= (s.last_sync_fetched ?? 0)
+                        ? `All ${s.last_sync_fetched} fetched jobs were already indexed under another matching source.`
+                        : `Fetched ${s.last_sync_fetched} raw postings, but 0 matched your active Fresher (0–1 yr), Dev-only, or India/Global-Remote filters (try Scan Entry 0–2 yrs).`}
+                    </div>
+                  )}
                 {s.last_error && <div className="mt-1 text-xs text-rose-600">Error: {s.last_error}</div>}
               </div>
 
