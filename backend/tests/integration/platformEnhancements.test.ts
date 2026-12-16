@@ -274,6 +274,94 @@ describe('Integration: Watchlist UI, Resume Studio, HR Queue, Follow-ups, Embedd
     const allJobsRes = await request(app).get('/api/v1/jobs').set(authHeader);
     expect(allJobsRes.body.items.some((j: { id: string }) => j.id === extraJobId)).toBe(true);
 
+    // 8. Parse, sync, and upload Startup Launch Leads into Discovery & Batch HR Email Queue
+    const { parseStartupLeadsText } = await import('../../src/services/startupLeadsService');
+    const parsedLeads = parseStartupLeadsText(`
+      AlphaDevAI alphadevai.io hello@alphadevai.io General AI coding assistant platform for engineering teams
+      BlockedPrivacy blocked.io privacy@blocked.io Privacy / legal Privacy compliance software tool for enterprise teams
+    `);
+    expect(parsedLeads).toHaveLength(1);
+    expect(parsedLeads[0]?.startup).toBe('AlphaDevAI');
+    expect(parsedLeads[0]?.contactEmail).toBe('hello@alphadevai.io');
+
+    const syncLeadsRes = await request(app).post('/api/v1/jobs/sync-startup-leads').set(authHeader);
+    expect(syncLeadsRes.status).toBe(200);
+    expect(syncLeadsRes.body.totalLeads).toBeGreaterThanOrEqual(30);
+    expect(syncLeadsRes.body.created).toBeGreaterThanOrEqual(30);
+
+    const csvLeads = [
+      'Date,Company,Category,Description,Website,Contact Email,Email Type',
+      '12/11/2026,BetaCloud Labs,AI,Developer cloud APIs,https://betacloud.dev,founders@betacloud.dev,Founder',
+      '12/11/2026,SkipLegal Co,SaaS,Skip legal email,https://skiplegal.dev,legal@skiplegal.dev,Privacy / legal',
+    ].join('\n');
+
+    const uploadLeadsRes = await request(app)
+      .post('/api/v1/jobs/import-leads')
+      .set(authHeader)
+      .attach('file', Buffer.from(csvLeads, 'utf8'), 'leads.csv');
+    expect(uploadLeadsRes.status).toBe(201);
+    expect(uploadLeadsRes.body.totalLeads).toBe(1);
+    expect(uploadLeadsRes.body.created).toBe(1);
+
+    const leadsFilterRes = await request(app).get('/api/v1/jobs?source=startup_leads').set(authHeader);
+    expect(leadsFilterRes.status).toBe(200);
+    expect(leadsFilterRes.body.items.some((j: { company_name: string }) => j.company_name === 'BetaCloud Labs')).toBe(
+      true
+    );
+
+    const hrQueueRes = await request(app).get('/api/v1/applications/hr-email-queue?limit=100').set(authHeader);
+    expect(hrQueueRes.status).toBe(200);
+    expect(
+      hrQueueRes.body.items.some(
+        (item: { companyName: string; contactEmail: string | null }) =>
+          item.companyName === 'BetaCloud Labs' && item.contactEmail === 'founders@betacloud.dev'
+      )
+    ).toBe(true);
+
+    // 9. Parse & sync Hyderabad Job Sheet PDF rows + verify job_sheet source filter
+    const { parseJobSheetRows } = await import('../../src/services/startupLeadsService');
+    const parsedSheet = parseJobSheetRows(
+      [
+        'FiniteHRConsultingWeb DeveloperSoftware engineeringEntry levelApply →17 Nov 2026',
+        'HighRadiusSenior Web DeveloperSoftware engineeringSeniorApply →1 Dec 2026',
+      ].join('\n'),
+      [
+        'https://irisjobs.live/job/F-web-developer-svevnt?utm_campaign=hyderabad-sheet',
+        'https://irisjobs.live/job/H-senior-web-developer-xyz?utm_campaign=hyderabad-sheet',
+      ]
+    );
+    expect(parsedSheet).toHaveLength(1);
+    expect(parsedSheet[0]?.company).toBe('FiniteHRConsulting');
+    expect(parsedSheet[0]?.title).toBe('Web Developer');
+
+    const sheetFilterRes = await request(app).get('/api/v1/jobs?source=job_sheet').set(authHeader);
+    expect(sheetFilterRes.status).toBe(200);
+    expect(sheetFilterRes.body.items.some((j: { company_name: string }) => j.company_name === 'FiniteHRConsulting')).toBe(
+      true
+    );
+
+    // 10. Easy Apply Copilot screening answers generation with confirmation guardrails
+    const sheetJobId = sheetFilterRes.body.items[0].id as string;
+    const appCreateRes = await request(app).post('/api/v1/applications').set(authHeader).send({ job_id: sheetJobId });
+    expect(appCreateRes.status).toBe(201);
+    const createdAppId = appCreateRes.body.application.id as string;
+
+    const easyApplyRes = await request(app)
+      .post(`/api/v1/applications/${createdAppId}/prepare`)
+      .set(authHeader)
+      .send({
+        custom_questions: [
+          'What is your expected CTC in INR?',
+          'Briefly explain why you want this engineering role.',
+        ],
+      });
+    expect(easyApplyRes.status).toBe(200);
+    expect(Array.isArray(easyApplyRes.body.answers)).toBe(true);
+    const ctcAnswer = (easyApplyRes.body.answers as Array<{ question: string; needsUserConfirmation: boolean }>).find(
+      (a) => a.question.includes('CTC')
+    );
+    expect(ctcAnswer?.needsUserConfirmation).toBe(true);
+
     await db.close();
   });
 });

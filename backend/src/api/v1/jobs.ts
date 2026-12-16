@@ -1,6 +1,8 @@
 import { Router } from 'express';
+import multer from 'multer';
 import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
+import { getEnv } from '../../config/env';
 import { getDb, parseBoolColumn, parseJsonColumn } from '../../database/client';
 import { asyncHandler, requireAuth, type AuthenticatedRequest } from '../../middleware/auth';
 import {
@@ -15,6 +17,15 @@ import {
 } from '../../services/discoveryService';
 import { matchJobForUser, recalculateAllMatches } from '../../services/matchingService';
 import { markJobAlreadyApplied } from '../../services/applicationService';
+import {
+  importAnyLeadsFileForUser,
+  syncCuratedStartupLeadsForUser,
+} from '../../services/startupLeadsService';
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: getEnv().maxUploadSizeBytes },
+});
 
 const router = Router();
 router.use(requireAuth);
@@ -193,6 +204,27 @@ router.post(
     const job = await importJobFromUrl(req.userId, body.url);
     const match = await matchJobForUser(req.userId, job.id);
     res.status(201).json({ job, match });
+  })
+);
+
+router.post(
+  '/sync-startup-leads',
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    const result = await syncCuratedStartupLeadsForUser(req.userId);
+    res.json(result);
+  })
+);
+
+router.post(
+  '/import-leads',
+  upload.single('file'),
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    if (!req.file) {
+      res.status(400).json({ error: 'Startup leads file (.pdf, .csv, or .txt) is required' });
+      return;
+    }
+    const result = await importAnyLeadsFileForUser(req.userId, req.file.buffer, req.file.originalname);
+    res.status(201).json(result);
   })
 );
 

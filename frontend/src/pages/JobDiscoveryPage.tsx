@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bookmark, CheckCircle2, ExternalLink, Link2, Plus, RefreshCw, Search, XCircle } from 'lucide-react';
+import { Bookmark, CheckCircle2, ExternalLink, Link2, Plus, RefreshCw, Search, Upload, XCircle } from 'lucide-react';
 import {
   EligibilityBadge,
   EmptyState,
@@ -152,6 +152,57 @@ export function JobDiscoveryPage() {
                 setBusy(true);
                 setError(null);
                 try {
+                  const res = await jobsApi.syncStartupLeads();
+                  setMessage(
+                    `Synced ${res.totalLeads} startup launch leads (${res.created} new, ${res.updated} updated) into outreach & HR email queue.`
+                  );
+                  await load();
+                } catch (err) {
+                  setError(extractErrorMessage(err));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500 bg-amber-50 px-3.5 py-2 text-sm font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
+              Sync Startup & Sheet Leads
+            </button>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+              <Upload className="h-4 w-4" />
+              Import Leads (PDF/CSV)
+              <input
+                type="file"
+                accept=".pdf,.csv,.txt"
+                className="hidden"
+                disabled={busy}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setBusy(true);
+                  setError(null);
+                  try {
+                    const res = await jobsApi.importStartupLeads(file);
+                    setMessage(
+                      `Imported ${res.totalLeads} startup leads from ${file.name} (${res.created} new, ${res.updated} updated).`
+                    );
+                    await load();
+                  } catch (err) {
+                    setError(extractErrorMessage(err));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setError(null);
+                try {
                   const res = await sourcesApi.syncWatchlist(fresherOnly, devOnly);
                   setMessage(
                     `Scanned ${res.companiesChecked} companies (India startups, Kerala IT parks & global remote): ${res.newJobsCreated} new matching jobs added.`
@@ -256,6 +307,8 @@ export function JobDiscoveryPage() {
           <option value="jobicy">Jobicy Remote</option>
           <option value="remotive">Remotive Remote</option>
           <option value="workingnomads">Working Nomads Remote</option>
+          <option value="startup_leads">Startup Launch Leads (Outreach)</option>
+          <option value="job_sheet">Hyderabad Job Sheet (PDF)</option>
           <option value="weworkremotely">We Work Remotely</option>
           <option value="remoteok">RemoteOK</option>
           <option value="arbeitnow">Arbeitnow</option>

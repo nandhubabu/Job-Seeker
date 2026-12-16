@@ -1,6 +1,6 @@
 import { runRoutedTask } from './modelRouter';
 import { type CandidateMatchContext, type JobMatchInput } from './matcher';
-import { cleanAiPlainText, COVER_LETTER_COMMAND, INTERVIEW_PREP_COMMAND } from './prompts';
+import { cleanAiPlainText, COVER_LETTER_COMMAND, EASY_APPLY_ANSWERS_COMMAND, INTERVIEW_PREP_COMMAND } from './prompts';
 
 export interface CoverLetterDraft {
   title: string;
@@ -235,6 +235,71 @@ export async function generateInterviewPrepPack(
 
   return {
     items: routed.data.items,
+    modelUsed: routed.provider === 'heuristic' ? routed.modelName : `${routed.provider}:${routed.modelName}`,
+  };
+}
+
+export async function generateEasyApplyAnswersWithAi(
+  userId: string,
+  candidate: CandidateMatchContext,
+  job: JobMatchInput,
+  matchedSkills: string[],
+  customQuestions: string[] = []
+): Promise<{ answers: ApplicationQuestionAnswer[]; modelUsed: string }> {
+  const fallback = generateApplicationQuestionAnswers(candidate, job, matchedSkills, customQuestions);
+  const questions = fallback.map((f) => f.question);
+
+  const routed = await runRoutedTask<{ answers: ApplicationQuestionAnswer[] }>({
+    userId,
+    taskName: 'application_assistant',
+    prompt: {
+      systemPrompt: EASY_APPLY_ANSWERS_COMMAND,
+      userPrompt: JSON.stringify({
+        companyName: job.companyName,
+        jobTitle: job.title,
+        workMode: job.workMode,
+        location: job.location,
+        matchedSkills,
+        candidateSkills: candidate.skills.slice(0, 12).map((s) => s.name),
+        totalExperienceYears: candidate.totalExperienceYears,
+        projects: candidate.projects.slice(0, 3).map((p) => ({
+          name: p.name,
+          description: p.description,
+          technologies: p.technologies,
+          outcomes: p.outcomes,
+        })),
+        questions,
+      }),
+      expectJson: true,
+    },
+    validate: (raw) => {
+      const obj = raw as { answers?: ApplicationQuestionAnswer[] };
+      if (!Array.isArray(obj.answers) || obj.answers.length === 0) {
+        return { answers: fallback };
+      }
+      const normalized = obj.answers.map((a, idx) => {
+        const question = String(a.question || questions[idx] || '').trim();
+        const isSensitive =
+          /salary|ctc|compensation|notice|visa|authorization|relocat|disability|veteran|gender|race|ethnicity|availability/i.test(
+            question
+          );
+        const fb = fallback[idx];
+        return {
+          question,
+          answer: cleanAiPlainText(String(a.answer || fb?.answer || '')),
+          needsUserConfirmation: isSensitive ? true : Boolean(a.needsUserConfirmation),
+          confirmationReason: isSensitive
+            ? fb?.confirmationReason || 'Personal, legal, or compensation details require your confirmation.'
+            : a.confirmationReason,
+        };
+      });
+      return { answers: normalized.length ? normalized : fallback };
+    },
+    heuristicFallback: () => ({ answers: fallback }),
+  });
+
+  return {
+    answers: routed.data.answers,
     modelUsed: routed.provider === 'heuristic' ? routed.modelName : `${routed.provider}:${routed.modelName}`,
   };
 }

@@ -140,6 +140,19 @@ export const jobsApi = {
   get: (id: string) => api.get<{ job: JobDto }>(`/jobs/${id}`).then((r) => r.data.job),
   discover: (payload: Record<string, unknown>) => api.post('/jobs/discover', payload).then((r) => r.data),
   importUrl: (url: string) => api.post<{ job: JobDto; match: JobMatchDto }>('/jobs/import-url', { url }).then((r) => r.data),
+  syncStartupLeads: () =>
+    api
+      .post<{ totalLeads: number; created: number; updated: number; duplicates: number }>('/jobs/sync-startup-leads')
+      .then((r) => r.data),
+  importStartupLeads: (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api
+      .post<{ totalLeads: number; created: number; updated: number; duplicates: number }>('/jobs/import-leads', form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      .then((r) => r.data);
+  },
   addManual: (payload: Record<string, unknown>) =>
     api.post<{ job: JobDto; match: JobMatchDto }>('/jobs/manual', payload).then((r) => r.data),
   triage: (id: string, patch: { triage_status?: string; status?: string; notes?: string }) =>
@@ -173,7 +186,25 @@ export const applicationsApi = {
   update: (id: string, patch: Partial<ApplicationDto>) =>
     api.put<{ application: ApplicationDto }>(`/applications/${id}`, patch).then((r) => r.data.application),
   prepare: (id: string, custom_questions?: string[], resume_id?: string) =>
-    api.post(`/applications/${id}/prepare`, { custom_questions, resume_id }).then((r) => r.data),
+    api
+      .post<{
+        application: ApplicationDto;
+        uploadedResume: {
+          id: string;
+          original_filename: string;
+          version_label: string;
+          is_primary: boolean;
+        } | null;
+        coverLetterDocument: unknown;
+        answers: Array<{
+          question: string;
+          answer: string;
+          needsUserConfirmation: boolean;
+          confirmationReason?: string;
+        }>;
+        modelUsed?: string;
+      }>(`/applications/${id}/prepare`, { custom_questions, resume_id })
+      .then((r) => r.data),
   approve: (id: string, confirm_answers_reviewed = true) =>
     api.post<{ application: ApplicationDto }>(`/applications/${id}/approve`, { confirm_answers_reviewed }).then((r) => r.data.application),
   submit: (id: string, payload: { submission_mode: 'user_confirmed_external' | 'authorized_api'; user_confirmed: boolean; follow_up_days?: number; notes?: string }) =>

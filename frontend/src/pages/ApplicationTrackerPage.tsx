@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, CheckCircle2, ExternalLink, Mail, Send, ShieldCheck, Sparkles, Upload } from 'lucide-react';
+import { BookOpen, Check, CheckCircle2, Copy, ExternalLink, Mail, Send, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import { EmptyState, ErrorBanner, LoadingState, MatchScoreBadge, PageHeader, StatusBadge } from '../components/Badges';
 import { applicationsApi, extractErrorMessage, resumeApi } from '../services/api';
 import type {
@@ -37,6 +37,11 @@ export function ApplicationTrackerPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [showEasyApply, setShowEasyApply] = useState(false);
+  const [easyApplyQuestionsText, setEasyApplyQuestionsText] = useState(
+    'Why do you want to join this engineering team?\nHow many years of experience do you have with our core stack?\nWhat is your current notice period and joining availability?'
+  );
+  const [copiedAnswerIdx, setCopiedAnswerIdx] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -281,6 +286,49 @@ export function ApplicationTrackerPage() {
     }
   };
 
+  const handleGenerateEasyApplyAnswers = async () => {
+    if (!selected) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const customQuestions = easyApplyQuestionsText
+        .split(/\r?\n/)
+        .map((q) => q.trim())
+        .filter(Boolean);
+      const res = await applicationsApi.prepare(
+        selected.id,
+        customQuestions.length ? customQuestions : ['Summarize your technical fit for this role.'],
+        selectedResumeId || undefined
+      );
+      setSelected(res.application);
+      setShowEasyApply(true);
+      setMessage(
+        `Generated ${res.answers.length} Easy Apply screening answers${res.modelUsed ? ` (${res.modelUsed})` : ''}. Review, copy into LinkedIn/portal, and confirm before submitting.`
+      );
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSavePreparedAnswers = async () => {
+    if (!selected) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await applicationsApi.update(selected.id, {
+        prepared_answers: selected.prepared_answers,
+      });
+      setSelected(updated);
+      setMessage('Saved edited Easy Apply screening answers.');
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleBatchPrepareHrQueue = async () => {
     const ids = selectedQueueJobIds.length ? selectedQueueJobIds : hrQueue.slice(0, 5).map((q) => q.jobId);
     if (!ids.length) return;
@@ -492,6 +540,14 @@ export function ApplicationTrackerPage() {
                   >
                     <BookOpen className="h-4 w-4" /> Interview Prep
                   </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setShowEasyApply((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-violet-600 px-3.5 py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50"
+                  >
+                    <Sparkles className="h-4 w-4" /> Easy Apply Copilot
+                  </button>
                   {selected.status !== 'Applied' && (
                     <button
                       type="button"
@@ -504,6 +560,119 @@ export function ApplicationTrackerPage() {
                   )}
                 </div>
               </div>
+
+              {(showEasyApply || (selected.prepared_answers?.length ?? 0) > 0) && (
+                <div className="space-y-3 rounded-xl border border-violet-200 bg-violet-50/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                        <Sparkles className="h-4 w-4 text-violet-600" /> LinkedIn Easy Apply &amp; Screening Answer Copilot
+                      </h3>
+                      <p className="text-xs text-slate-600">
+                        Paste Easy Apply screening questions (one per line) to generate verified answers you can copy and submit safely without risking account blocks.
+                      </p>
+                    </div>
+                    {selected.application_url && (
+                      <a
+                        href={selected.application_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-50"
+                      >
+                        Open Portal to Paste <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Screening Questions from Easy Apply / Career Form (one per line)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={easyApplyQuestionsText}
+                      onChange={(e) => setEasyApplyQuestionsText(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleGenerateEasyApplyAnswers()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" /> Generate Easy Apply Answers
+                    </button>
+                    {(selected.prepared_answers?.length ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleSavePreparedAnswers()}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Save Edits
+                      </button>
+                    )}
+                  </div>
+
+                  {(selected.prepared_answers?.length ?? 0) > 0 && (
+                    <div className="space-y-2.5 pt-1">
+                      {selected.prepared_answers.map((item, idx) => (
+                        <div key={idx} className="rounded-lg border border-slate-200 bg-white p-3 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-900">{item.question}</span>
+                            <div className="flex items-center gap-2">
+                              {item.needsUserConfirmation && (
+                                <span
+                                  title={item.confirmationReason || 'Confirm personal details before submitting'}
+                                  className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800"
+                                >
+                                  Confirm Before Submit
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(item.answer);
+                                  setCopiedAnswerIdx(idx);
+                                  setTimeout(() => setCopiedAnswerIdx(null), 1500);
+                                }}
+                                className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                              >
+                                {copiedAnswerIdx === idx ? (
+                                  <>
+                                    <Check className="h-3 w-3 text-emerald-600" /> Copied
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3 w-3" /> Copy
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={item.answer}
+                            onChange={(e) => {
+                              const nextAnswers = selected.prepared_answers.map((ans, i) =>
+                                i === idx ? { ...ans, answer: e.target.value } : ans
+                              );
+                              setSelected({ ...selected, prepared_answers: nextAnswers });
+                            }}
+                            className="mt-2 w-full rounded border border-slate-200 bg-slate-50 p-2 text-xs text-slate-800"
+                          />
+                          {item.confirmationReason && (
+                            <p className="mt-1 text-[11px] text-amber-700">{item.confirmationReason}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {emailDraft && (
                 <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">

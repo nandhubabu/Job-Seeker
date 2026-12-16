@@ -76,6 +76,16 @@ export const INTERVIEW_PREP_COMMAND = [
   'Return strictly JSON {"items": [{"category": "Technical"|"Project Deep Dive"|"Behavioral", "question": "...", "focusArea": "...", "preparationTip": "..."}]}.',
 ].join('\n');
 
+export const EASY_APPLY_ANSWERS_COMMAND = [
+  'You assist candidates filling out LinkedIn Easy Apply and external job portal screening forms.',
+  'Generate concise, ready-to-paste plain-text answers strictly grounded in verified candidate profile skills, projects, and experience.',
+  'STRICT RULES:',
+  '1) Plain text ONLY — NO markdown, NO placeholders like [Company] or [Skill], under 60 words per answer.',
+  '2) For personal/legal/compensation questions (salary/CTC, notice period, visa/work authorization, relocation, disability, veteran status), set needsUserConfirmation=true and provide a clear placeholder note asking the user to confirm before submitting.',
+  '3) Never invent years of experience or unverified technologies.',
+  'Return strictly JSON {"answers": [{"question": "...", "answer": "...", "needsUserConfirmation": boolean, "confirmationReason": "..."}]}.',
+].join('\n');
+
 /**
  * Strips common LLM formatting artifacts (markdown, escaped newlines, placeholder brackets,
  * stray Subject lines, excessive whitespace) so auto-generated emails always look crisp.

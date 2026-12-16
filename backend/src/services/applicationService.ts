@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import {
   generateApplicationQuestionAnswers,
+  generateEasyApplyAnswersWithAi,
   generateInterviewPrepPack,
   type ApplicationQuestionAnswer,
   type InterviewPrepItem,
@@ -399,29 +400,31 @@ export async function prepareApplicationPackage(
   }
 
   const coverDoc = await createCoverLetterDocument(userId, job.id, applicationId);
-  const answers = generateApplicationQuestionAnswers(
-    candidate,
-    {
-      jobId: job.id,
-      companyName: job.company_name,
-      title: job.title,
-      description: job.description,
-      responsibilities: job.responsibilities,
-      requiredSkills: job.required_skills,
-      preferredSkills: job.preferred_skills,
-      experienceMinYears: job.experience_min_years,
-      experienceMaxYears: job.experience_max_years,
-      experienceRequirement: job.experience_requirement,
-      educationRequirement: job.education_requirement,
-      employmentType: job.employment_type,
-      workMode: job.work_mode,
-      location: job.location,
-      publishedAt: job.published_at,
-      discoveredAt: job.discovered_at,
-    },
-    match.matched_skills,
-    customQuestions
-  );
+  const jobMatchInput = {
+    jobId: job.id,
+    companyName: job.company_name,
+    title: job.title,
+    description: job.description,
+    responsibilities: job.responsibilities,
+    requiredSkills: job.required_skills,
+    preferredSkills: job.preferred_skills,
+    experienceMinYears: job.experience_min_years,
+    experienceMaxYears: job.experience_max_years,
+    experienceRequirement: job.experience_requirement,
+    educationRequirement: job.education_requirement,
+    employmentType: job.employment_type,
+    workMode: job.work_mode,
+    location: job.location,
+    publishedAt: job.published_at,
+    discoveredAt: job.discovered_at,
+  };
+  const { answers, modelUsed } =
+    customQuestions.length > 0
+      ? await generateEasyApplyAnswersWithAi(userId, candidate, jobMatchInput, match.matched_skills, customQuestions)
+      : {
+          answers: generateApplicationQuestionAnswers(candidate, jobMatchInput, match.matched_skills, customQuestions),
+          modelUsed: 'deterministic',
+        };
 
   const nowIso = new Date().toISOString();
   const nextStatus: ApplicationStatus =
@@ -439,6 +442,7 @@ export async function prepareApplicationPackage(
     uploadedResumeId: selectedResumeId,
     coverLetterDocId: coverDoc.id,
     answerCount: answers.length,
+    modelUsed,
   });
 
   return {
@@ -453,6 +457,7 @@ export async function prepareApplicationPackage(
       : null,
     coverLetterDocument: coverDoc,
     answers,
+    modelUsed,
   };
 }
 
